@@ -20,7 +20,7 @@ from array import array
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from playwright.async_api import async_playwright
@@ -617,10 +617,10 @@ ROOMS_PICK_JS = r"""
         listeners: o.num_all ?? o.num_listeners ?? o.num_total ?? prev.listeners ?? null,
         speakers: o.num_speakers ?? prev.speakers ?? null,
         users: users.length ? users.slice(0, 4) : (prev.users || []),
-        private: !!(o.is_private || o.is_social_mode),
       });
     }
-    for (const k in o) if (o[k] && typeof o[k] === 'object') walk(o[k], depth + 1);
+    // Le repliche (stanze finite, registrate) non sono stanze attive.
+    for (const k in o) if (o[k] && typeof o[k] === 'object' && !/^replays?$/.test(k)) walk(o[k], depth + 1);
   };
   walk(data, 0);
   return [...out.values()];
@@ -2547,13 +2547,68 @@ async def debug_page(x: float | None = None, y: float | None = None, q: str | No
     }""")
 
 
+# Schermo remoto dentro il pannello: noVNC servito dalla stessa origine del pannello
+# (niente porta in più) e un ponte WebSocket -> VNC (x11vnc su 127.0.0.1:5900),
+# protetto dallo stesso token.
+NOVNC_DIR = Path(os.environ.get("CLUBPI_NOVNC_DIR", "/usr/share/novnc"))
+if NOVNC_DIR.is_dir():
+    app.mount("/novnc", StaticFiles(directory=NOVNC_DIR, html=True), name="novnc")
+
+
+@app.websocket("/vncws")
+async def vnc_ws(ws: WebSocket):
+    if CFG["token"] and ws.query_params.get("token") != CFG["token"]:
+        await ws.close(code=4401)
+        return
+    asked = ws.scope.get("subprotocols") or []
+    await ws.accept(subprotocol="binary" if "binary" in asked else None)
+    try:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", int(os.environ.get("CLUBPI_VNC_RFB_PORT", "5900")))
+    except OSError:
+        await ws.close(code=1011)
+        return
+
+    async def to_vnc():
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                data = msg.get("bytes") or (msg.get("text") or "").encode()
+                if data:
+                    writer.write(data)
+                    await writer.drain()
+        finally:
+            writer.close()
+
+    async def to_browser():
+        while True:
+            data = await reader.read(65536)
+            if not data:
+                break
+            await ws.send_bytes(data)
+
+    tasks = [asyncio.create_task(to_vnc()), asyncio.create_task(to_browser())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in tasks:
+            t.cancel()
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
 @app.get("/api/vnc", dependencies=[api])
 async def vnc_info():
     """Password di noVNC (porta 8444 via tailscale serve), per il link del pannello."""
     p = Path(os.environ.get("CLUBPI_VNC_PASSFILE", HOME / ".config/clubpi/vnc.pass"))
     return {"port": int(os.environ.get("CLUBPI_VNC_PORT", "8444")),
             "password": p.read_text().strip() if p.exists() else "",
-            "width": CFG["viewport_w"], "height": CFG["viewport_h"]}
+            "width": CFG["viewport_w"], "height": CFG["viewport_h"],
+            "embedded": NOVNC_DIR.is_dir()}
 
 
 @app.exception_handler(Exception)

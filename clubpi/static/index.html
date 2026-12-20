@@ -941,7 +941,8 @@ async function findRooms(q) {
     const d = document.createElement('div'); d.className = 'rm' + (x.current ? ' cur' : '');
     const info = [x.club, x.listeners != null ? '👥 ' + x.listeners : null, x.speakers != null ? '🎙 ' + x.speakers : null,
                   x.users && x.users.length ? x.users.join(', ') : null].filter(Boolean).join(' · ');
-    d.innerHTML = `<div class="tx"><b>${x.current ? '● ' : ''}${esc(x.title || x.channel)}</b><small>${esc(info)}</small></div>`;
+    const name = x.title || (x.users && x.users.length ? 'Stanza di ' + x.users[0] : 'Stanza ' + x.channel);
+    d.innerHTML = `<div class="tx"><b>${x.current ? '● ' : ''}${esc(name)}</b><small>${esc(info)}</small></div>`;
     const b = document.createElement('button'); b.textContent = x.current ? 'Ci sei' : 'Entra'; b.disabled = !!x.current;
     b.onclick = () => joinRoom(null, x.channel, x.title);
     d.appendChild(b); box.appendChild(d);
@@ -1014,6 +1015,8 @@ async function vncUrl() {
   vncInfo = vncInfo || await api('/api/vnc');
   const q = new URLSearchParams({autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1500',
                                  password: vncInfo.password, show_dot: '1'});
+  // noVNC dal pannello stesso (stessa origine e stesso token); se manca, la porta a parte.
+  if (vncInfo.embedded) { q.set('path', 'vncws?token=' + encodeURIComponent(token)); return `/novnc/vnc.html?${q}`; }
   return `https://${location.hostname}:${vncInfo.port}/vnc.html?${q}`;
 }
 $('#vncGo').onclick = async () => window.open(await vncUrl(), '_blank');
