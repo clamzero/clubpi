@@ -2055,11 +2055,23 @@ ORDER_FILE = ".clubpi-order.json"
 # {"clips": {file: {"vol", "loop", "duck", "group"}}, "solo", "master", "duck", "duck_level",
 #  "groups": [{"id", "name", "color"}]}
 META_FILE = ".clubpi-clips.json"
-# Tavolozza per gruppi e clip (i primi 8 sono quelli storici, così i gruppi esistenti restano validi).
-GROUP_COLORS = ["#f2c94c", "#e5534b", "#3fb950", "#58a6ff", "#bc8cff", "#f0883e", "#39c5cf", "#db61a2",
-                "#ffe066", "#ff922b", "#ff6b6b", "#c92a2a", "#f783ac", "#ae3ec9", "#7048e8", "#4263eb",
-                "#1c7ed6", "#0b7285", "#12b886", "#2b8a3e", "#94d82d", "#a9773b", "#5c3d2e",
-                "#ffffff", "#ced4da", "#868e96", "#495057", "#000000"]
+# Tavolozza dei gruppi, nell'ordine dei colori dello spettro (rosso, arancio, ambra, giallo,
+# lime, verde, verde acqua, ciano, blu, indaco, viola, rosa): una riga di toni chiari, una di
+# vivi, una di scuri, poi i neutri dal bianco al nero. Il pannello la mostra in 6 colonne.
+_HUES = 12
+PALETTE_LIGHT = ["#fca5a5", "#fdba74", "#fcd34d", "#fde047", "#bef264", "#86efac",
+                 "#5eead4", "#67e8f9", "#93c5fd", "#a5b4fc", "#c4b5fd", "#f9a8d4"]
+PALETTE_VIVID = ["#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e",
+                 "#14b8a6", "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6", "#ec4899"]
+PALETTE_DARK = ["#b91c1c", "#c2410c", "#b45309", "#a16207", "#4d7c0f", "#15803d",
+                "#0f766e", "#0e7490", "#1d4ed8", "#4338ca", "#6d28d9", "#be185d"]
+PALETTE_NEUTRAL = ["#ffffff", "#d1d5db", "#9ca3af", "#6b7280", "#374151", "#000000"]
+GROUP_COLORS = PALETTE_LIGHT + PALETTE_VIVID + PALETTE_DARK + PALETTE_NEUTRAL
+# Colori delle versioni precedenti: i gruppi che li hanno li tengono finché non li cambi.
+LEGACY_COLORS = ["#f2c94c", "#e5534b", "#3fb950", "#58a6ff", "#bc8cff", "#f0883e", "#39c5cf", "#db61a2",
+                 "#ffe066", "#ff922b", "#ff6b6b", "#c92a2a", "#f783ac", "#ae3ec9", "#7048e8", "#4263eb",
+                 "#1c7ed6", "#0b7285", "#12b886", "#2b8a3e", "#94d82d", "#a9773b", "#5c3d2e",
+                 "#ffffff", "#ced4da", "#868e96", "#495057", "#000000"]
 sample_procs: dict[str, list[subprocess.Popen]] = {}
 
 
@@ -2082,6 +2094,7 @@ def load_meta() -> dict:
     m.setdefault("duck", True)
     m.setdefault("duck_level", 30)
     m.setdefault("groups", [])
+    m.setdefault("favs", [])
     return m
 
 
@@ -2098,13 +2111,15 @@ def clips_payload() -> dict:
     gids = {g["id"] for g in m["groups"]}
     meta = {}
     for f in files:
-        c = {"vol": 100, "loop": False, "duck": True, "group": None, "color": None, **m["clips"].get(f, {})}
+        c = {"vol": 100, "loop": False, "duck": True, "group": None, **m["clips"].get(f, {})}
+        c.pop("color", None)
         if c["group"] not in gids:
             c["group"] = None
         meta[f] = c
     return {"files": files, "solo": m["solo"], "master": m["master"],
             "duck": m["duck"], "duck_level": m["duck_level"],
-            "groups": m["groups"], "colors": GROUP_COLORS,
+            "groups": m["groups"], "colors": GROUP_COLORS, "color_cols": 6,
+            "favs": [f for f in m["favs"] if f in set(files)],
             "meta": meta, "playing": clips_playing()}
 
 
@@ -2218,7 +2233,8 @@ async def sample_rename(body: dict):
         m = load_meta()
         if rel in m["clips"]:
             m["clips"][new_rel] = m["clips"].pop(rel)
-            save_meta(m)
+        m["favs"] = [new_rel if f == rel else f for f in m["favs"]]
+        save_meta(m)
     return samples_ordered()
 
 
@@ -2234,8 +2250,9 @@ async def sample_delete(body: dict):
     p.unlink()
     save_order(order)
     m = load_meta()
-    if m["clips"].pop(rel, None) is not None:
-        save_meta(m)
+    m["clips"].pop(rel, None)
+    m["favs"] = [f for f in m["favs"] if f != rel]
+    save_meta(m)
     return samples_ordered()
 
 
@@ -2247,7 +2264,7 @@ async def clips():
 
 @app.post("/api/clips/meta", dependencies=[api])
 async def clip_meta(body: dict):
-    """{"file": "x.mp3", "vol": 0-150, "loop": bool, "duck": bool, "group": id, "color": "#rrggbb"|null}"""
+    """{"file": "x.mp3", "vol": 0-150, "loop": bool, "duck": bool, "group": id, "fav": bool}"""
     rel = str(safe_child(CFG["samples_dir"], body.get("file", "")).relative_to(CFG["samples_dir"]))
     m = load_meta()
     c = m["clips"].setdefault(rel, {})
@@ -2260,12 +2277,23 @@ async def clip_meta(body: dict):
     if "group" in body:
         g = body["group"]
         c["group"] = g if g in {x["id"] for x in m["groups"]} else None
-    if "color" in body:
-        # Colore della singola clip (riempie il pulsante); None = quello del gruppo.
-        if body["color"] in GROUP_COLORS:
-            c["color"] = body["color"]
-        else:
-            c.pop("color", None)
+    c.pop("color", None)   # il colore per singola clip non esiste più: conta quello del gruppo
+    if "fav" in body:
+        # Preferiti: una lista ordinata a parte (le clip restano anche nel loro gruppo).
+        favs = [f for f in m["favs"] if f != rel]
+        if body["fav"]:
+            favs.append(rel)
+        m["favs"] = favs
+    save_meta(m)
+    return clips_payload()
+
+
+@app.post("/api/clips/favs", dependencies=[api])
+async def clip_favs(body: dict):
+    """{"files": [...]} nuovo ordine dei preferiti."""
+    m = load_meta()
+    files = set(samples_ordered())
+    m["favs"] = [f for f in dict.fromkeys(body.get("files", [])) if f in files]
     save_meta(m)
     return clips_payload()
 
@@ -2278,7 +2306,8 @@ async def clip_groups(body: dict):
     for g in body.get("groups", [])[:12]:
         gid = re.sub(r"[^a-z0-9]", "", str(g.get("id", "")).lower())[:12]
         name = re.sub(r"\s+", " ", str(g.get("name", ""))).strip()[:24]
-        color = g.get("color") if g.get("color") in GROUP_COLORS else GROUP_COLORS[len(out) % 8]
+        color = (g.get("color") if g.get("color") in GROUP_COLORS + LEGACY_COLORS
+                 else PALETTE_VIVID[len(out) % len(PALETTE_VIVID)])
         if gid and name and gid not in {x["id"] for x in out}:
             out.append({"id": gid, "name": name, "color": color})
     m = load_meta()

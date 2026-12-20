@@ -111,7 +111,7 @@
   #palette .sw { display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; margin:10px 0; }
   #palette .sw button { aspect-ratio:1; padding:0; border-radius:50%; border:2px solid #fff3; }
   #palette .sw button.sel { outline:3px solid var(--acc); outline-offset:2px; }
-  .pads button.fill { background:var(--fc); color:var(--ft); border-color:#fff3; }
+
   @keyframes pulse { from { box-shadow:0 0 0 0 #f2c94c55; } to { box-shadow:0 0 0 4px #f2c94c22; } }
   .srow { padding:8px 0; border-top:1px solid var(--line); }
   .srcs { margin-bottom:10px; }
@@ -280,7 +280,7 @@
     </div>
     <div class="label"><span>Livello della musica durante le clip</span><span id="sDuckLvTxt"></span></div>
     <input id="sDuckLv" type="range" min="0" max="100">
-    <p class="hint">Tocca una clip per farla partire, toccala di nuovo per fermarla. Con "Musica sotto le clip" Plexamp si abbassa mentre suona una clip e torna su quando finisce. In "Modifica": volume, ripetizione 🔁, gruppo, colore 🎨 e 🔉 per ogni clip, e i gruppi (nome e colore).</p>
+    <p class="hint">Tocca una clip per farla partire, toccala di nuovo per fermarla. Con "Musica sotto le clip" Plexamp si abbassa mentre suona una clip e torna su quando finisce. In "Modifica" le clip sono divise per gruppo (si ordinano dentro il gruppo): ⭐ le aggiunge ai Preferiti, poi volume, ripetizione 🔁, gruppo e 🔉; in fondo i gruppi (nome, colore, ordine).</p>
   </div>
 </section>
 
@@ -353,7 +353,7 @@
 <div id="palette"><div class="box">
   <b id="palTitle">Colore</b>
   <div class="sw" id="palSw"></div>
-  <div class="row"><button id="palNone">Nessun colore</button><button id="palCancel">Annulla</button></div>
+  <div class="row"><button id="palCancel">Annulla</button></div>
 </div></div>
 
 <nav>
@@ -659,21 +659,21 @@ function renderMixer(m) {
 }
 
 // ------------------------------------------------------------ clip
-let C = {files: [], meta: {}, playing: [], solo: false, master: 100, groups: [], colors: []}, editing = false;
+let C = {files: [], meta: {}, playing: [], solo: false, master: 100, groups: [], colors: [], favs: []}, editing = false;
 let gFilter = localStorage.getItem('clubpi_group') || '';
 const label = f => f.replace(/\.[^.]+$/, '').split('/').pop();
 const grp = id => C.groups.find(g => g.id === id);
 // Testo leggibile sopra un colore (nero sui colori chiari, bianco sugli scuri).
 const ink = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255;
   return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff'; };
-function pickColor(title, current, allowNone) {
+function pickColor(title, current) {
   return new Promise(done => {
     const pal = $('#palette'), sw = $('#palSw'); $('#palTitle').textContent = title; sw.innerHTML = '';
+    sw.style.gridTemplateColumns = `repeat(${C.color_cols || 6}, 1fr)`;
     const close = v => { pal.style.display = 'none'; done(v); };
     C.colors.forEach(c => { const b = document.createElement('button'); b.style.background = c; b.title = c;
       if (c === current) b.classList.add('sel'); b.onclick = () => close(c); sw.appendChild(b); });
-    $('#palNone').style.display = allowNone ? '' : 'none';
-    $('#palNone').onclick = () => close(null); $('#palCancel').onclick = () => close(undefined);
+    $('#palCancel').onclick = () => close(undefined);
     pal.onclick = e => { if (e.target === pal) close(undefined); };
     pal.style.display = 'flex';
   });
@@ -683,7 +683,6 @@ function padBtn(file) {
   const m = C.meta[file] || {}, g = grp(m.group);
   const b = document.createElement('button'); b.dataset.file = file;
   if (g) { b.classList.add('g'); b.style.setProperty('--gc', g.color); }
-  if (m.color) { b.classList.add('fill'); b.style.setProperty('--fc', m.color); b.style.setProperty('--ft', ink(m.color)); }
   b.innerHTML = esc(label(file)) + (m.loop ? '<span class="lp">🔁</span>' : '');
   b.onclick = async () => {
     const r = await api('/api/samples/play', {file, toggle: true});
@@ -691,34 +690,40 @@ function padBtn(file) {
   };
   return b;
 }
+const inG = (f, id) => id === '_fav' ? C.favs.includes(f) :
+  id === '_none' ? !grp((C.meta[f] || {}).group) : (C.meta[f] || {}).group === id;
+// Sezioni nell'ordine in cui compaiono: Preferiti, i gruppi, Senza gruppo (solo quelle non vuote).
+function sections() {
+  const favs = C.favs.filter(f => C.files.includes(f));
+  const out = [];
+  if (favs.length) out.push({id: '_fav', name: '⭐ Preferiti', color: null, files: favs});
+  C.groups.forEach(g => out.push({id: g.id, name: g.name, color: g.color, files: C.files.filter(f => inG(f, g.id))}));
+  out.push({id: '_none', name: 'Senza gruppo', color: null, files: C.files.filter(f => inG(f, '_none'))});
+  return out.filter(s => s.files.length);
+}
+function sectionHead(s, box) {
+  const h = document.createElement('div'); h.className = 'ghead';
+  h.innerHTML = (s.color ? `<span class="gdot" style="--gc:${s.color}"></span>` : '') + esc(s.name);
+  box.appendChild(h);
+}
 function drawClips(c) {
   if (c) C = c;
-  if (gFilter && !grp(gFilter) && gFilter !== '_none') gFilter = '';
-  // filtri per gruppo
+  C.favs = C.favs || [];
+  const secs = sections();
+  if (gFilter && !secs.some(s => s.id === gFilter)) gFilter = '';
+  // filtri: Tutte, Preferiti, gruppi
   const chips = $('#gChips'); chips.innerHTML = '';
-  const hasNone = C.files.some(f => !grp((C.meta[f] || {}).group));
-  if (C.groups.length) {
-    const mkChip = (id, name, color) => { const b = document.createElement('button'); b.textContent = name;
-      if (color) { b.style.setProperty('--gc', color); b.style.setProperty('--gt', ink(color)); } b.classList.toggle('on', gFilter === id);
-      b.onclick = () => { gFilter = id; localStorage.setItem('clubpi_group', id); drawClips(); }; chips.appendChild(b); };
-    mkChip('', 'Tutte');
-    C.groups.forEach(g => mkChip(g.id, g.name, g.color));
-    if (hasNone) mkChip('_none', 'Senza gruppo');
-  }
-  chips.style.display = C.groups.length && !editing ? '' : 'none';
-  // pad: con "Tutte" divisi per gruppo, altrimenti solo il gruppo scelto
+  const mkChip = (id, name, color) => { const b = document.createElement('button'); b.textContent = name;
+    if (color) { b.style.setProperty('--gc', color); b.style.setProperty('--gt', ink(color)); }
+    b.classList.toggle('on', gFilter === id);
+    b.onclick = () => { gFilter = id; localStorage.setItem('clubpi_group', id); drawClips(); }; chips.appendChild(b); };
+  if (secs.length > 1) { mkChip('', 'Tutte'); secs.forEach(s => mkChip(s.id, s.name, s.color)); }
+  chips.style.display = secs.length > 1 && !editing ? '' : 'none';
+  // pad: con "Tutte" divisi per sezione, altrimenti solo quella scelta
   const pads = $('#pads'); pads.innerHTML = '';
-  const inG = (f, id) => id === '_none' ? !grp((C.meta[f] || {}).group) : (C.meta[f] || {}).group === id;
-  if (gFilter) C.files.filter(f => inG(f, gFilter)).forEach(f => pads.appendChild(padBtn(f)));
-  else if (C.groups.length) {
-    const sections = [...C.groups.map(g => [g.id, g.name, g.color]), ['_none', 'Senza gruppo', null]];
-    sections.forEach(([id, name, color]) => {
-      const list = C.files.filter(f => inG(f, id)); if (!list.length) return;
-      const h = document.createElement('div'); h.className = 'ghead';
-      h.innerHTML = (color ? `<span class="gdot" style="--gc:${color}"></span>` : '') + esc(name); pads.appendChild(h);
-      list.forEach(f => pads.appendChild(padBtn(f)));
-    });
-  } else C.files.forEach(f => pads.appendChild(padBtn(f)));
+  if (gFilter) (secs.find(s => s.id === gFilter) || {files: []}).files.forEach(f => pads.appendChild(padBtn(f)));
+  else if (secs.length > 1) secs.forEach(s => { sectionHead(s, pads); s.files.forEach(f => pads.appendChild(padBtn(f))); });
+  else C.files.forEach(f => pads.appendChild(padBtn(f)));
   if (!C.files.length) pads.innerHTML = '<p class="hint" style="grid-column:1/-1">Nessuna clip. Tocca "Carica" (mp3, wav, ogg, opus, flac, m4a, aac; massimo 30 MB).</p>';
   markPlaying(C.playing || []);
   if (!dragging('sMaster')) { $('#sMaster').value = C.master; $('#sMasterTxt').textContent = C.master + '%'; }
@@ -736,6 +741,17 @@ function markPlaying(list) {
 }
 const mkBtn = (txt, fn, cls, off) => { const b = document.createElement('button'); b.textContent = txt;
   if (cls) b.className = cls; b.disabled = !!off; b.onclick = fn; return b; };
+// Sposta una clip di una posizione dentro la sua sezione (l'ordine generale cambia solo lì).
+async function moveIn(list, i, d) {
+  const a = list[i], b = list[i + d];
+  if (list === C.favs || list.isFav) {
+    const l = list.slice(); [l[i], l[i + d]] = [l[i + d], l[i]];
+    return drawClips(await api('/api/clips/favs', {files: l}));
+  }
+  const l = C.files.slice(), ia = l.indexOf(a), ib = l.indexOf(b);
+  [l[ia], l[ib]] = [l[ib], l[ia]];
+  await api('/api/samples/order', {files: l}); loadClips();
+}
 function drawEdit() {
   const ed = $('#sEditList'), ge = $('#gEdit');
   $('#pads').style.display = editing ? 'none' : '';
@@ -743,8 +759,49 @@ function drawEdit() {
   $('#sEdit').classList.toggle('on', editing);
   $('#sEdit').textContent = editing ? '✓ Fine' : '✎ Modifica';
   if (!editing) return;
+  // --- clip, divise per sezione come nella scheda principale
+  ed.innerHTML = '';
+  sections().forEach(s => {
+    sectionHead(s, ed); ed.lastChild.style.margin = '14px 0 2px';
+    const list = s.files.slice(); list.isFav = s.id === '_fav';
+    list.forEach((file, i) => {
+      const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
+      const fav = C.favs.includes(file);
+      const row = document.createElement('div'); row.className = 'srow';
+      const top = document.createElement('div'); top.className = 'top';
+      const star = mkBtn(fav ? '⭐' : '☆', async () => drawClips(await api('/api/clips/meta', {file, fav: !fav})), fav ? 'on' : '');
+      star.title = fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti';
+      const name = document.createElement('span'); name.textContent = label(file); name.title = file;
+      top.append(star, name,
+        mkBtn('▲', () => moveIn(list, i, -1), '', i === 0),
+        mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
+      if (list.isFav) { row.append(top); ed.appendChild(row); return; }   // nei Preferiti solo ordine e stella
+      top.append(
+        mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
+          if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
+        mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
+          await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
+      const opt2 = document.createElement('div'); opt2.className = 'opt';
+      const sel = document.createElement('select');
+      sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
+      sel.value = meta.group || '';
+      sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
+      if (!C.groups.length) sel.style.display = 'none';
+      opt2.append(sel,
+        mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
+        mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
+      const opt = document.createElement('div'); opt.className = 'opt';
+      opt.innerHTML = `<span>Vol</span><input type="range" min="0" max="150" value="${meta.vol}"><b>${meta.vol}%</b>`;
+      const r = opt.querySelector('input'), t = opt.querySelector('b');
+      r.oninput = () => t.textContent = r.value + '%';
+      r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
+      opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
+      row.append(top, opt2, opt); ed.appendChild(row);
+    });
+  });
+  if (!C.files.length) ed.innerHTML = '<p class="hint">Nessuna clip.</p>';
   // --- gruppi
-  ge.innerHTML = '<div class="label" style="margin-top:14px"><span>Gruppi</span></div>';
+  ge.innerHTML = '<div class="label" style="margin-top:18px"><span>Gruppi</span></div>';
   const saveGroups = async gs => drawClips(await api('/api/clips/groups', {groups: gs}));
   C.groups.forEach((g, i) => {
     const row = document.createElement('div'); row.className = 'srow';
@@ -753,7 +810,7 @@ function drawEdit() {
     const gs = () => C.groups.map(x => ({...x}));
     const move = d => { const l = gs(); [l[i], l[i + d]] = [l[i + d], l[i]]; saveGroups(l); };
     top.append(name,
-      mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color, false);
+      mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color);
         if (c) { const l = gs(); l[i].color = c; saveGroups(l); } }),
       mkBtn('▲', () => move(-1), '', i === 0),
       mkBtn('▼', () => move(1), '', i === C.groups.length - 1),
@@ -761,51 +818,14 @@ function drawEdit() {
       mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
     row.append(top); ge.appendChild(row);
   });
-  ge.appendChild(mkBtn('＋ Nuovo gruppo', () => {
+  ge.appendChild(mkBtn('＋ Nuovo gruppo', async () => {
     const n = prompt('Nome del nuovo gruppo (es. Jingle, Effetti, Sigle)'); if (!n || !n.trim()) return;
-    const used = C.groups.map(g => g.color), color = C.colors.find(c => !used.includes(c)) || C.colors[0];
+    const used = C.groups.map(g => g.color);
+    const vivid = C.colors.slice(12, 24), def = vivid.find(c => !used.includes(c)) || vivid[0];
+    const color = await pickColor(`Colore del gruppo "${n.trim()}"`, def) || def;
     saveGroups([...C.groups, {id: 'g' + Date.now().toString(36), name: n.trim(), color}]);
   }, '', C.groups.length >= 12));
   ge.lastChild.style.cssText = 'width:100%;margin-top:8px';
-  // --- clip
-  ed.innerHTML = '';
-  C.files.forEach((file, i) => {
-    const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
-    const row = document.createElement('div'); row.className = 'srow';
-    const top = document.createElement('div'); top.className = 'top';
-    const name = document.createElement('span'); name.textContent = label(file); name.title = file;
-    const g = grp(meta.group); if (g) name.style.cssText = `border-left:4px solid ${g.color};padding-left:6px`;
-    const move = async d => { const l = C.files.slice(); [l[i], l[i + d]] = [l[i + d], l[i]];
-      await api('/api/samples/order', {files: l}); loadClips(); };
-    top.append(name,
-      mkBtn('▲', () => move(-1), '', i === 0),
-      mkBtn('▼', () => move(1), '', i === C.files.length - 1),
-      mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
-        if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
-      mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
-        await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
-    const opt = document.createElement('div'); opt.className = 'opt';
-    opt.innerHTML = `<span>Vol</span><input type="range" min="0" max="150" value="${meta.vol}"><b>${meta.vol}%</b>`;
-    const r = opt.querySelector('input'), t = opt.querySelector('b');
-    r.oninput = () => t.textContent = r.value + '%';
-    r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
-    opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
-    const opt2 = document.createElement('div'); opt2.className = 'opt';
-    const sel = document.createElement('select');
-    sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
-    sel.value = meta.group || '';
-    sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
-    const cb = mkBtn('🎨', async () => { const c = await pickColor(`Colore di "${label(file)}"`, meta.color, true);
-      if (c !== undefined) drawClips(await api('/api/clips/meta', {file, color: c})); });
-    if (meta.color) { cb.style.background = meta.color; cb.style.color = ink(meta.color); }
-    cb.title = 'Colore della clip';
-    opt2.append(sel, cb,
-      mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
-      mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
-    if (!C.groups.length) sel.style.display = 'none';
-    row.append(top, opt2, opt); ed.appendChild(row);
-  });
-  if (!C.files.length) ed.innerHTML = '<p class="hint">Nessuna clip.</p>';
 }
 $('#sEdit').onclick = () => { editing = !editing; drawClips(); };
 $('#sStop').onclick = async () => markPlaying((await api('/api/samples/stop', {})).playing);
@@ -916,7 +936,6 @@ $('#sFile').onchange = async () => {
 // ------------------------------------------------------------ stanza
 async function joinRoom(text, channel, title) {
   if (!text && !channel) return toast('Incolla il link della stanza');
-  if (channel && S.room && S.room.in_room && !confirm(`Lasciare la stanza attuale ed entrare in "${title || channel}"?`)) return;
   const b = $('#roomGo'); b.disabled = true; b.textContent = 'Entro nella stanza…';
   $('#roomMsg').textContent = 'Apro il link ed entro (fino a 40 secondi con i link di invito).';
   try {
@@ -957,7 +976,6 @@ $('#roomPaste').onclick = async () => {
   catch { toast('Il telefono non permette di leggere gli appunti: incolla a mano'); $('#roomUrl').focus(); }
 };
 $('#roomLeave').onclick = async () => {
-  if (!confirm('Far uscire ClubPi dalla stanza?')) return;
   const b = $('#roomLeave'); b.disabled = true;
   try { const r = await api('/api/room/leave', {}); $('#roomMsg').textContent = r.in_room ? 'Ancora dentro: usa lo schermo remoto.' : 'Uscito dalla stanza.'; }
   finally { b.disabled = false; poll(); }
