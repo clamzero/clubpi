@@ -451,7 +451,12 @@ ROOM_JS = r"""
   let alert = null;
   if (ok) { let box = ok; for (let i = 0; i < 4 && box.parentElement; i++) box = box.parentElement;
             alert = (box.innerText || '').replace(ok.innerText, '').replace(/\s+/g, ' ').trim().slice(0, 200) || null; }
-  return { url: location.href, channel, mic: mic ? txt(mic) : null, hand: !!hand, title, alert };
+  // Connessione audio: le RTCPeerConnection registrate da GUM_PATCH.
+  const pcs = (window.__clubpi_pcs || []).filter(p => p.connectionState !== 'closed');
+  const linked = pcs.some(p => p.connectionState === 'connected' ||
+                               ['connected', 'completed'].includes(p.iceConnectionState));
+  return { url: location.href, channel, mic: mic ? txt(mic) : null, hand: !!hand, title, alert,
+           pcs: pcs.length, linked };
 }
 """
 
@@ -521,14 +526,31 @@ TILE_JS = """
 """
 
 
+# Connessione persa: la pagina mostra ancora la stanza, ma l'audio non arriva più a
+# Clubhouse (connessione WebRTC caduta, oppure Clubhouse dice "should_leave").
+_link = {"lost_since": None, "should_leave": False, "ping_at": 0.0, "rejoin_at": 0.0}
+LINK_GRACE = 12   # secondi di tolleranza (all'ingresso la connessione impiega un attimo)
+
+
 async def room_state(page) -> dict:
     try:
         s = await page.evaluate(ROOM_JS)
     except Exception:
-        return {"in_room": False, "mic": None, "channel": None, "title": None, "url": None}
+        return {"in_room": False, "mic": None, "channel": None, "title": None, "url": None,
+                "connected": False, "link": None}
     mic = {"Mute": "live", "Unmute": "muted"}.get(s["mic"])
-    return {"in_room": bool(s["channel"] or mic), "on_stage": mic is not None, "mic": mic,
-            "channel": s["channel"], "title": s["title"], "url": s["url"], "alert": s.get("alert")}
+    in_room = bool(s["channel"] or mic)
+    # Sul palco l'audio passa da una connessione WebRTC: se non è collegata da più di
+    # LINK_GRACE secondi, ClubPi in stanza non c'è davvero (anche se la pagina la mostra).
+    bad = in_room and ((mic is not None and not s.get("linked")) or _link["should_leave"])
+    if bad:
+        _link["lost_since"] = _link["lost_since"] or time.time()
+    else:
+        _link["lost_since"] = None
+    lost = bad and time.time() - _link["lost_since"] > LINK_GRACE
+    return {"in_room": in_room, "on_stage": mic is not None, "mic": mic,
+            "channel": s["channel"], "title": s["title"], "url": s["url"], "alert": s.get("alert"),
+            "connected": in_room and not lost, "link": ("lost" if lost else "ok") if in_room else None}
 
 
 async def room_mic_state(page):
@@ -556,6 +578,58 @@ async def press_mic(page, label: str) -> str | None:
     if alert:
         raise HTTPException(409, f"Clubhouse: {alert}")
     return await room_mic_state(page)
+
+
+# Chiamate alle API web di Clubhouse fatte dalla pagina stessa (cookie dell'account e
+# token CSRF come fa il sito): solo letture (ricerca, stanze attive, ping) e l'uscita.
+CH_API_JS = r"""
+async ([path, body]) => {
+  const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
+  try {
+    const r = await fetch(path, { method: 'POST', credentials: 'include',
+      headers: { 'content-type': 'application/json', 'accept': 'application/json', 'X-CSRFToken': decodeURIComponent(csrf) },
+      body: JSON.stringify(body || {}) });
+    const t = await r.text();
+    let j = null; try { j = JSON.parse(t); } catch (e) {}
+    return { status: r.status, json: j, text: j ? null : t.slice(0, 300) };
+  } catch (e) { return { status: 0, json: null, text: String(e) }; }
+}
+"""
+
+# Raccoglie le stanze da una risposta di Clubhouse, qualunque sia la forma:
+# oggetti con un campo "channel" (codice della stanza) e un titolo o un numero di presenti.
+ROOMS_PICK_JS = r"""
+(data) => {
+  const out = new Map();
+  const nm = u => u && (u.name || u.username || u.first_name) || null;
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 8) return;
+    if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+    const ch = typeof o.channel === 'string' ? o.channel : null;
+    if (ch && /^[A-Za-z0-9_-]{4,16}$/.test(ch) && (o.topic || o.title || o.name || 'num_all' in o || 'num_speakers' in o)) {
+      const club = o.club || o.social_club || o.house || null;
+      const users = (o.users || o.speakers || o.preview_users || []).map(nm).filter(Boolean);
+      const prev = out.get(ch) || {};
+      out.set(ch, {
+        channel: ch,
+        title: o.topic || o.title || prev.title || (club && club.name) || o.name || null,
+        club: (club && club.name) || prev.club || null,
+        listeners: o.num_all ?? o.num_listeners ?? o.num_total ?? prev.listeners ?? null,
+        speakers: o.num_speakers ?? prev.speakers ?? null,
+        users: users.length ? users.slice(0, 4) : (prev.users || []),
+        private: !!(o.is_private || o.is_social_mode),
+      });
+    }
+    for (const k in o) if (o[k] && typeof o[k] === 'object') walk(o[k], depth + 1);
+  };
+  walk(data, 0);
+  return [...out.values()];
+}
+"""
+
+
+async def ch_api(page, path: str, body: dict | None = None) -> dict:
+    return await page.evaluate(CH_API_JS, [path, body or {}])
 
 
 LINK_RE = re.compile(r"https?://(?:www\.)?clubhouse\.com/[^\s<>\"']+", re.I)
@@ -586,12 +660,19 @@ def invite_name(url: str) -> str | None:
     return _h.unescape(m.group(1)).strip() if m else None
 
 
-async def join_room(url: str, restore_mic: str | None = None, timeout: float = 25) -> dict:
+async def join_room(url: str, restore_mic: str | None = None, timeout: float = 25,
+                    force: bool = False) -> dict:
     page = await browser.ensure_page()
     before = await room_state(page)
     want = re.search(r"[?&]channel=([\w-]+)", url)
     if before["in_room"] and want and before["channel"] == want.group(1):
-        return {**before, "already": True}
+        if not force and before.get("link") != "lost":
+            return {**before, "already": True}
+        # Stessa stanza ma connessione persa: si riparte dalla home e si rientra.
+        await page.goto("https://www.clubhouse.com/home", wait_until="domcontentloaded")
+        await asyncio.sleep(2)
+        _link.update(lost_since=None, should_leave=False)
+        before = await room_state(page)
     name = await asyncio.to_thread(invite_name, url)
     if name and before["in_room"] and before["title"] == name:
         return {**before, "already": True}
@@ -679,6 +760,30 @@ async def room_watch():
             st = await room_state(await browser.ensure_page())
         except Exception:
             continue
+        page = await browser.ensure_page()
+        # Ogni 30 s chiede a Clubhouse se l'account è ancora nella stanza.
+        if st["in_room"] and st["channel"] and time.time() - _link["ping_at"] > 30:
+            _link["ping_at"] = time.time()
+            try:
+                r = await ch_api(page, "/web_api/active_ping", {"channel": st["channel"]})
+                j = r.get("json") or {}
+                _link["should_leave"] = bool(j.get("should_leave"))
+                if r.get("status") != 200 or j.get("should_leave"):
+                    print(f"ClubPi: active_ping {r.get('status')} {str(j or r.get('text'))[:200]}", flush=True)
+            except Exception:
+                pass
+        if (st["in_room"] and st.get("link") == "lost" and time.time() > _leaving[0]
+                and time.time() - _link["rejoin_at"] > 120):   # al massimo un tentativo ogni 2 minuti
+            _link["rejoin_at"] = time.time()
+            # Connessione persa: rientra da solo nella stessa stanza.
+            print(f"ClubPi: connessione con la stanza persa, rientro ({st['url']})", flush=True)
+            try:
+                async with browser.lock:
+                    r = await join_room(st["url"], restore_mic=load_state().get("room_mic") or st["mic"], force=True)
+                print(f"ClubPi: rientro {'riuscito' if r.get('connected') or r['in_room'] else 'non riuscito'}", flush=True)
+            except Exception as e:
+                print(f"ClubPi: rientro fallito ({e})", flush=True)
+            continue
         if st["in_room"] and time.time() > _leaving[0]:
             out_since = None
             save_state(room=st["url"], room_at=time.time(), room_mic=st["mic"])
@@ -695,10 +800,38 @@ async def room_get():
 
 @app.post("/api/room/join", dependencies=[api])
 async def room_join(body: dict):
-    """{"url": "link della stanza, anche dentro un testo"} -> apre il link ed entra."""
-    url = room_link(body.get("url", ""))
+    """{"url": "link della stanza, anche dentro un testo"} oppure {"channel": "codice"}
+    (dalla ricerca) -> apre la stanza ed entra."""
+    ch = str(body.get("channel") or "")
+    if ch:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,16}", ch):
+            raise HTTPException(400, "codice stanza non valido")
+        url = f"https://www.clubhouse.com/home?channel={ch}&view=public"
+    else:
+        url = room_link(body.get("url", ""))
     async with browser.lock:
         return await join_room(url)
+
+
+@app.get("/api/rooms", dependencies=[api])
+async def rooms(q: str = "", raw: int = 0):
+    """Stanze attive: senza q quelle della home (get_feed_v3), con q la ricerca di Clubhouse."""
+    page = await browser.ensure_page()
+    q = q.strip()[:80]
+    r = await (ch_api(page, "/web_api/search", {"query": q, "limit_to_object_types": []}) if q
+               else ch_api(page, "/web_api/get_feed_v3", {}))
+    if r.get("status") in (401, 403):
+        raise HTTPException(409, "Clubhouse non risponde: l'account non è collegato (vedi Accesso)")
+    if r.get("status") != 200:
+        raise HTTPException(502, f"Clubhouse ha risposto {r.get('status')}: {r.get('text') or ''}")
+    found = await page.evaluate(ROOMS_PICK_JS, r.get("json"))
+    cur = (await room_state(page)).get("channel")
+    for x in found:
+        x["current"] = x["channel"] == cur
+    out = {"query": q, "rooms": found}
+    if raw:
+        out["raw"] = json.dumps(r.get("json"), ensure_ascii=False)[:20000]
+    return out
 
 
 # Clubhouse web non ha una voce "Leave" (il menu ⋮ ha solo "update room title"):
@@ -725,6 +858,13 @@ async def room_leave():
     async with browser.lock:
         page = await browser.ensure_page()
         _leaving[0] = time.time() + 20
+        cur = await room_state(page)
+        if cur["channel"]:
+            # Uscita "ufficiale": l'account sparisce subito dalla stanza.
+            try:
+                await ch_api(page, "/web_api/leave_channel", {"channel": cur["channel"]})
+            except Exception:
+                pass
         ok = await page.evaluate(LEAVE_JS)
         await asyncio.sleep(1.5 if ok else 0)
         st = await room_state(page)
@@ -757,6 +897,41 @@ async def room_dismiss():
     async with browser.lock:
         page = await browser.ensure_page()
         return {"closed": await page.evaluate(DISMISS_JS)}
+
+
+@app.post("/api/onair", dependencies=[api])
+async def onair(body: dict):
+    """{"on": true|false|"toggle"}: un solo comando per andare in onda.
+    Acceso = audio di ClubPi che passa + microfono aperto in Clubhouse; spento = il contrario
+    (prima chiude il microfono in Clubhouse, poi silenzia l'audio)."""
+    async with browser.lock:
+        page = await browser.ensure_page()
+        st = await room_state(page)
+        muted = (await asyncio.to_thread(mic_info))[0]
+        want = body.get("on", "toggle")
+        if want == "toggle":
+            want = not (not muted and st["mic"] == "live")
+        warn = None
+        if want:
+            pactl("set-source-mute", MIC_SOURCE, "0")
+            if st["mic"] == "muted":
+                try:
+                    await press_mic(page, "Unmute")
+                except HTTPException as e:
+                    warn = e.detail
+            elif st["mic"] is None:
+                warn = "Non sei sul palco: l'audio passa, ma la stanza non lo sente"
+        else:
+            if st["mic"] == "live":
+                try:
+                    await press_mic(page, "Mute")
+                except HTTPException as e:
+                    warn = e.detail
+            pactl("set-source-mute", MIC_SOURCE, "1")
+        remember_audio()
+    out = await status()
+    out["warning"] = warn
+    return out
 
 
 @app.post("/api/mic/toggle", dependencies=[api])
@@ -1864,7 +2039,11 @@ ORDER_FILE = ".clubpi-order.json"
 # {"clips": {file: {"vol", "loop", "duck", "group"}}, "solo", "master", "duck", "duck_level",
 #  "groups": [{"id", "name", "color"}]}
 META_FILE = ".clubpi-clips.json"
-GROUP_COLORS = ["#f2c94c", "#e5534b", "#3fb950", "#58a6ff", "#bc8cff", "#f0883e", "#39c5cf", "#db61a2"]
+# Tavolozza per gruppi e clip (i primi 8 sono quelli storici, così i gruppi esistenti restano validi).
+GROUP_COLORS = ["#f2c94c", "#e5534b", "#3fb950", "#58a6ff", "#bc8cff", "#f0883e", "#39c5cf", "#db61a2",
+                "#ffe066", "#ff922b", "#ff6b6b", "#c92a2a", "#f783ac", "#ae3ec9", "#7048e8", "#4263eb",
+                "#1c7ed6", "#0b7285", "#12b886", "#2b8a3e", "#94d82d", "#a9773b", "#5c3d2e",
+                "#ffffff", "#ced4da", "#868e96", "#495057", "#000000"]
 sample_procs: dict[str, list[subprocess.Popen]] = {}
 
 
@@ -1903,7 +2082,7 @@ def clips_payload() -> dict:
     gids = {g["id"] for g in m["groups"]}
     meta = {}
     for f in files:
-        c = {"vol": 100, "loop": False, "duck": True, "group": None, **m["clips"].get(f, {})}
+        c = {"vol": 100, "loop": False, "duck": True, "group": None, "color": None, **m["clips"].get(f, {})}
         if c["group"] not in gids:
             c["group"] = None
         meta[f] = c
@@ -2052,7 +2231,7 @@ async def clips():
 
 @app.post("/api/clips/meta", dependencies=[api])
 async def clip_meta(body: dict):
-    """{"file": "x.mp3", "vol": 0-150, "loop": bool}"""
+    """{"file": "x.mp3", "vol": 0-150, "loop": bool, "duck": bool, "group": id, "color": "#rrggbb"|null}"""
     rel = str(safe_child(CFG["samples_dir"], body.get("file", "")).relative_to(CFG["samples_dir"]))
     m = load_meta()
     c = m["clips"].setdefault(rel, {})
@@ -2065,6 +2244,12 @@ async def clip_meta(body: dict):
     if "group" in body:
         g = body["group"]
         c["group"] = g if g in {x["id"] for x in m["groups"]} else None
+    if "color" in body:
+        # Colore della singola clip (riempie il pulsante); None = quello del gruppo.
+        if body["color"] in GROUP_COLORS:
+            c["color"] = body["color"]
+        else:
+            c.pop("color", None)
     save_meta(m)
     return clips_payload()
 
@@ -2077,7 +2262,7 @@ async def clip_groups(body: dict):
     for g in body.get("groups", [])[:12]:
         gid = re.sub(r"[^a-z0-9]", "", str(g.get("id", "")).lower())[:12]
         name = re.sub(r"\s+", " ", str(g.get("name", ""))).strip()[:24]
-        color = g.get("color") if g.get("color") in GROUP_COLORS else GROUP_COLORS[len(out) % len(GROUP_COLORS)]
+        color = g.get("color") if g.get("color") in GROUP_COLORS else GROUP_COLORS[len(out) % 8]
         if gid and name and gid not in {x["id"] for x in out}:
             out.append({"id": gid, "name": name, "color": color})
     m = load_meta()
@@ -2367,7 +2552,8 @@ async def vnc_info():
     """Password di noVNC (porta 8444 via tailscale serve), per il link del pannello."""
     p = Path(os.environ.get("CLUBPI_VNC_PASSFILE", HOME / ".config/clubpi/vnc.pass"))
     return {"port": int(os.environ.get("CLUBPI_VNC_PORT", "8444")),
-            "password": p.read_text().strip() if p.exists() else ""}
+            "password": p.read_text().strip() if p.exists() else "",
+            "width": CFG["viewport_w"], "height": CFG["viewport_h"]}
 
 
 @app.exception_handler(Exception)

@@ -68,10 +68,10 @@
   .pads button .lp { position:absolute; top:4px; right:6px; font-size:11px; opacity:.8; }
   .pads button.g { border-left:5px solid var(--gc); }
   .pads .ghead { grid-column:1/-1; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px;
-                 color:var(--gc, var(--dim)); margin:6px 0 -2px; }
+                 color:var(--dim); margin:6px 0 -2px; display:flex; align-items:center; gap:6px; }
   .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
   .chips button { flex:0 0 auto; padding:7px 12px; font-size:14px; border-radius:20px; }
-  .chips button.on { background:var(--gc, var(--acc)); border-color:var(--gc, var(--acc)); color:#111; }
+  .chips button.on { background:var(--gc, var(--acc)); border-color:var(--gc, var(--acc)); color:var(--gt, #111); }
   .seg { display:flex; flex-wrap:wrap; gap:6px; }
   .seg button { flex:1 1 30%; padding:10px 4px; font-size:14px; }
   .seg button.on { background:var(--acc); color:#111; border-color:var(--acc); }
@@ -87,7 +87,31 @@
   .outs button .ck { font-size:18px; }
   .btl { margin-top:8px; }
   .btl .srow .top span small { color:var(--dim); }
-  .gdot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--gc); vertical-align:middle; }
+  .gdot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--gc); vertical-align:middle; box-shadow:0 0 0 1px #fff4; }
+  .big.half { background:#3a2e10; color:var(--acc); border-color:var(--acc); }
+  .big.lost { background:#3a1715; color:#ff8a80; border-color:#ff8a80; }
+  details.adv { margin-top:10px; }
+  details.adv .big { padding:12px; font-size:15px; }
+  /* ricerca stanze */
+  .rooms { margin-top:8px; }
+  .rm { display:flex; gap:8px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }
+  .rm:first-child { border-top:0; }
+  .rm .tx { flex:1; min-width:0; }
+  .rm .tx b { display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rm .tx small { display:block; color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rm button { flex:0 0 auto; padding:9px 12px; }
+  .rm.cur b { color:var(--green); }
+  /* schermo integrato (noVNC): stesse proporzioni della pagina, mai tagliato */
+  #vncWrap { display:none; margin:10px auto 0; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#000;
+             width:min(100%, calc((100dvh - 190px) * var(--ar, .5556))); aspect-ratio:var(--ar, .5556); }
+  #vncWrap iframe { width:100%; height:100%; border:0; display:block; }
+  /* tavolozza colori */
+  #palette { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:30; }
+  #palette .box { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; width:min(92vw, 380px); }
+  #palette .sw { display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; margin:10px 0; }
+  #palette .sw button { aspect-ratio:1; padding:0; border-radius:50%; border:2px solid #fff3; }
+  #palette .sw button.sel { outline:3px solid var(--acc); outline-offset:2px; }
+  .pads button.fill { background:var(--fc); color:var(--ft); border-color:#fff3; }
   @keyframes pulse { from { box-shadow:0 0 0 0 #f2c94c55; } to { box-shadow:0 0 0 4px #f2c94c22; } }
   .srow { padding:8px 0; border-top:1px solid var(--line); }
   .srcs { margin-bottom:10px; }
@@ -133,10 +157,14 @@
     <div id="chAlert" class="alert"><b>Clubhouse dice:</b> <span id="chAlertTxt"></span>
       <button id="chAlertOk">Chiudi l'avviso</button></div>
     <div id="onAir" class="onair">…</div>
-    <div class="label"><span>1 · Audio di ClubPi (musica e clip)</span></div>
-    <button id="micBtn" class="big">…</button>
-    <div class="label"><span>2 · Microfono dell'account in Clubhouse</span></div>
-    <button id="roomMicBtn" class="big" disabled>Non sei sul palco</button>
+    <button id="airBtn" class="big">…</button>
+    <details class="adv" id="advBox">
+      <summary>Controlli separati</summary>
+      <div class="label"><span>Audio di ClubPi (musica e clip) verso Clubhouse</span></div>
+      <button id="micBtn" class="big">…</button>
+      <div class="label"><span>Microfono dell'account in Clubhouse</span></div>
+      <button id="roomMicBtn" class="big" disabled>Non sei sul palco</button>
+    </details>
     <div class="label"><span>Segnale nel mix</span><span id="lvMixTxt"></span></div>
     <div class="meter"><div id="lvMix"></div></div>
     <div class="label"><span>Segnale verso la stanza</span><span id="lvOutTxt"></span></div>
@@ -252,7 +280,7 @@
     </div>
     <div class="label"><span>Livello della musica durante le clip</span><span id="sDuckLvTxt"></span></div>
     <input id="sDuckLv" type="range" min="0" max="100">
-    <p class="hint">Tocca una clip per farla partire, toccala di nuovo per fermarla. Con "Musica sotto le clip" Plexamp si abbassa mentre suona una clip e torna su quando finisce. In "Modifica": volume, ripetizione 🔁, gruppo e 🔉 per ogni clip, e i gruppi (nome e colore).</p>
+    <p class="hint">Tocca una clip per farla partire, toccala di nuovo per fermarla. Con "Musica sotto le clip" Plexamp si abbassa mentre suona una clip e torna su quando finisce. In "Modifica": volume, ripetizione 🔁, gruppo, colore 🎨 e 🔉 per ogni clip, e i gruppi (nome e colore).</p>
   </div>
 </section>
 
@@ -262,6 +290,13 @@
     <h2>Stanza <span id="roomPill" class="pill">…</span></h2>
     <div class="track" id="roomTitle"></div>
     <div class="row" style="margin-top:8px">
+      <input id="roomQ" type="search" placeholder="Cerca una stanza, un club, una persona" autocomplete="off" enterkeyhint="search">
+      <button id="roomFind" style="flex:0 0 auto" title="Cerca">🔍</button>
+    </div>
+    <button id="roomLive" style="width:100%;margin-top:8px">🔴 Stanze attive ora</button>
+    <div class="rooms" id="roomList"></div>
+    <div class="label" style="margin-top:12px"><span>Oppure con il link</span></div>
+    <div class="row">
       <input id="roomUrl" type="url" placeholder="Incolla il link della stanza" autocomplete="off">
       <button id="roomPaste" style="flex:0 0 auto" title="Incolla">📋</button>
     </div>
@@ -293,23 +328,33 @@
 
   <div class="card">
     <h2>Schermo</h2>
-    <button id="vncGo" style="width:100%">🖥  Apri lo schermo remoto (pagina vera)</button>
-    <div class="row" style="margin-top:8px"><button id="reloadPage">Ricarica la pagina</button></div>
+    <button id="vncToggle" style="width:100%">🖥  Mostra lo schermo di Clubhouse</button>
+    <div id="vncWrap"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="reloadPage">↻ Ricarica la pagina</button>
+      <button id="vncGo">⛶ A schermo intero</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="typeTxt" type="text" placeholder="Testo da scrivere nella pagina" autocomplete="off">
+      <button id="typeGo" style="flex:0 0 auto">Invia</button>
+    </div>
+    <div class="keys">
+      <button data-k="Enter">Invio</button><button data-k="Backspace">⌫</button>
+      <button data-k="Tab">Tab</button><button data-k="Escape">Esc</button>
+      <button id="scrUp">▲ Su</button><button id="scrDown">▼ Giù</button>
+    </div>
     <details id="shotBox" style="margin-top:10px">
-      <summary>Schermo nel pannello (immagine)</summary>
+      <summary>Schermo come immagine (se quello sopra non si apre)</summary>
       <img id="screen" alt="Schermo di Clubhouse">
-      <div class="row" style="margin-top:8px">
-        <input id="typeTxt" type="text" placeholder="Testo da digitare" autocomplete="off">
-        <button id="typeGo" style="flex:0 0 auto">Invia</button>
-      </div>
-      <div class="keys">
-        <button data-k="Enter">Invio</button><button data-k="Backspace">⌫</button>
-        <button data-k="Tab">Tab</button><button data-k="Escape">Esc</button>
-        <button id="scrUp">▲ Su</button><button id="scrDown">▼ Giù</button>
-      </div>
     </details>
   </div>
 </section>
+
+<div id="palette"><div class="box">
+  <b id="palTitle">Colore</b>
+  <div class="sw" id="palSw"></div>
+  <div class="row"><button id="palNone">Nessun colore</button><button id="palCancel">Annulla</button></div>
+</div></div>
 
 <nav>
   <button data-t="live" class="on">🎚 Diretta</button>
@@ -342,14 +387,16 @@ async function api(path, body) {
   return (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
 }
 const gateWarn = () => { if (S.mic_muted) setTimeout(() =>
-  toast('⚠ Audio di ClubPi SILENZIATO: in stanza non si sente. Tocca il pulsante 1 in Diretta.'), 500); };
+  toast('⚠ ClubPi è FUORI ONDA: in stanza non si sente. Tocca il pulsante in Diretta.'), 500); };
 
 // ------------------------------------------------------------ schede
 const tab = () => document.querySelector('nav button.on').dataset.t;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 't-' + b.dataset.t));
-  if (b.dataset.t === 'acc') { loginRefresh(); if ($('#shotBox').open) refreshScreen(); }
+  if (b.dataset.t === 'acc') { loginRefresh(); if ($('#shotBox').open) refreshScreen();
+    if (localStorage.getItem('clubpi_vnc') && !$('#vncWrap').innerHTML) vncShow(true); }
+  else if ($('#vncWrap').innerHTML) { $('#vncWrap').innerHTML = ''; $('#vncWrap').style.display = 'none'; }
   if (b.dataset.t === 'clip') loadClips();
   levelsStream();
 });
@@ -362,10 +409,12 @@ function render(s) {
   // stanza
   const r = s.room || {};
   const rb = $('#roomBadge');
-  rb.className = r.in_room ? 'in' : '';
-  rb.textContent = r.in_room ? '● ' + (r.title || 'In stanza') + (r.on_stage ? ' · sul palco' : ' · ascolto') : 'Fuori dalle stanze';
-  $('#roomPill').className = 'pill ' + (r.in_room ? 'ok' : '');
-  $('#roomPill').textContent = r.in_room ? (r.on_stage ? 'sul palco' : 'in ascolto') : 'fuori';
+  const lost = r.link === 'lost';
+  rb.className = r.in_room && !lost ? 'in' : '';
+  rb.textContent = lost ? '⚠ ' + (r.title || 'Stanza') + ' · connessione persa' :
+    r.in_room ? '● ' + (r.title || 'In stanza') + (r.on_stage ? ' · sul palco' : ' · ascolto') : 'Fuori dalle stanze';
+  $('#roomPill').className = 'pill ' + (lost ? 'bad' : r.in_room ? 'ok' : '');
+  $('#roomPill').textContent = lost ? 'connessione persa' : r.in_room ? (r.on_stage ? 'sul palco' : 'in ascolto') : 'fuori';
   $('#roomTitle').textContent = r.in_room ? (r.title || r.channel || '') : '';
   $('#roomLeave').style.display = r.in_room ? '' : 'none';
   // pulsanti audio
@@ -379,14 +428,26 @@ function render(s) {
   const m = $('#micBtn');
   m.textContent = s.mic_muted ? '🔇  SILENZIATO · tocca per mandarlo' : '🎵  PASSA · tocca per silenziare';
   m.className = 'big ' + (s.mic_muted ? 'muted' : 'live');
-  const oa = $('#onAir'), heard = !s.mic_muted && s.room_mic === 'live';
+  const oa = $('#onAir'), heard = !s.mic_muted && s.room_mic === 'live' && !lost;
   oa.className = 'onair ' + (heard ? 'yes' : 'no');
   oa.textContent = heard ? '● IN ONDA: la stanza ti sente' :
+    lost ? '⚠ ClubPi non è più collegato alla stanza: rientro in corso…' :
     !r.in_room ? '○ Non sei in una stanza (vai in Account)' :
     !s.room_mic ? '○ Sei in ascolto, non sul palco' :
     s.mic_muted && s.room_mic === 'muted' ? '○ Non in onda: 1 e 2 sono chiusi' :
-    s.mic_muted ? '○ Non in onda: l\'audio di ClubPi (1) è silenziato' :
-                  '○ Non in onda: il microfono in Clubhouse (2) è chiuso';
+    s.mic_muted ? '○ Non in onda: l\'audio di ClubPi è silenziato' :
+                  '○ Non in onda: il microfono in Clubhouse è chiuso';
+  const ab = $('#airBtn');
+  if (!ab.busy) {
+    const half = !heard && r.on_stage && (!s.mic_muted || s.room_mic === 'live');
+    ab.disabled = !r.on_stage && !heard && s.mic_muted;
+    ab.className = 'big ' + (lost ? 'lost' : heard ? 'live' : half ? 'half' : r.on_stage ? 'muted' : '');
+    ab.textContent = lost ? '⚠  Connessione persa · rientro…' :
+      heard ? '🎙  IN ONDA · tocca per chiudere' :
+      !r.in_room ? (s.mic_muted ? 'Non sei in una stanza' : '🔇  Tocca per silenziare l\'audio') :
+      !r.on_stage ? (s.mic_muted ? 'In ascolto: non sei sul palco' : '🔇  Tocca per silenziare l\'audio') :
+      half ? '◐  A metà · tocca per andare in onda' : '🔕  FUORI ONDA · tocca per andare in onda';
+  }
   if (!dragging('micVol') && s.mic_volume != null) { $('#micVol').value = s.mic_volume; $('#micVolTxt').textContent = s.mic_volume + '%'; }
   if (!levelsOn) showLevels(s.levels || {});
   const al = (s.room || {}).alert;
@@ -438,6 +499,12 @@ slider($('#sMaster'), '#sMasterTxt', v => api('/api/clips/settings', {master: v}
 
 // ------------------------------------------------------------ pulsanti audio
 $('#micBtn').onclick = async () => { await api('/api/mic/toggle', {}); poll(); };
+$('#airBtn').onclick = async () => {
+  const ab = $('#airBtn'), heard = !S.mic_muted && S.room_mic === 'live';
+  ab.busy = true; ab.disabled = true; ab.textContent = heard ? 'Chiudo…' : 'Vado in onda…';
+  try { const r = await api('/api/onair', {on: !heard}); if (r.warning) toast('⚠ ' + r.warning); render(r); }
+  catch {} finally { ab.busy = false; poll(); }
+};
 $('#roomMicBtn').onclick = async () => {
   const rm = $('#roomMicBtn'); rm.busy = true; rm.disabled = true; rm.textContent = 'Clubhouse: …';
   try { await api('/api/room/mic', {muted: 'toggle'}); } catch {}
@@ -596,11 +663,27 @@ let C = {files: [], meta: {}, playing: [], solo: false, master: 100, groups: [],
 let gFilter = localStorage.getItem('clubpi_group') || '';
 const label = f => f.replace(/\.[^.]+$/, '').split('/').pop();
 const grp = id => C.groups.find(g => g.id === id);
+// Testo leggibile sopra un colore (nero sui colori chiari, bianco sugli scuri).
+const ink = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff'; };
+function pickColor(title, current, allowNone) {
+  return new Promise(done => {
+    const pal = $('#palette'), sw = $('#palSw'); $('#palTitle').textContent = title; sw.innerHTML = '';
+    const close = v => { pal.style.display = 'none'; done(v); };
+    C.colors.forEach(c => { const b = document.createElement('button'); b.style.background = c; b.title = c;
+      if (c === current) b.classList.add('sel'); b.onclick = () => close(c); sw.appendChild(b); });
+    $('#palNone').style.display = allowNone ? '' : 'none';
+    $('#palNone').onclick = () => close(null); $('#palCancel').onclick = () => close(undefined);
+    pal.onclick = e => { if (e.target === pal) close(undefined); };
+    pal.style.display = 'flex';
+  });
+}
 async function loadClips() { drawClips(await api('/api/clips')); }
 function padBtn(file) {
   const m = C.meta[file] || {}, g = grp(m.group);
   const b = document.createElement('button'); b.dataset.file = file;
   if (g) { b.classList.add('g'); b.style.setProperty('--gc', g.color); }
+  if (m.color) { b.classList.add('fill'); b.style.setProperty('--fc', m.color); b.style.setProperty('--ft', ink(m.color)); }
   b.innerHTML = esc(label(file)) + (m.loop ? '<span class="lp">🔁</span>' : '');
   b.onclick = async () => {
     const r = await api('/api/samples/play', {file, toggle: true});
@@ -616,7 +699,7 @@ function drawClips(c) {
   const hasNone = C.files.some(f => !grp((C.meta[f] || {}).group));
   if (C.groups.length) {
     const mkChip = (id, name, color) => { const b = document.createElement('button'); b.textContent = name;
-      if (color) b.style.setProperty('--gc', color); b.classList.toggle('on', gFilter === id);
+      if (color) { b.style.setProperty('--gc', color); b.style.setProperty('--gt', ink(color)); } b.classList.toggle('on', gFilter === id);
       b.onclick = () => { gFilter = id; localStorage.setItem('clubpi_group', id); drawClips(); }; chips.appendChild(b); };
     mkChip('', 'Tutte');
     C.groups.forEach(g => mkChip(g.id, g.name, g.color));
@@ -631,8 +714,8 @@ function drawClips(c) {
     const sections = [...C.groups.map(g => [g.id, g.name, g.color]), ['_none', 'Senza gruppo', null]];
     sections.forEach(([id, name, color]) => {
       const list = C.files.filter(f => inG(f, id)); if (!list.length) return;
-      const h = document.createElement('div'); h.className = 'ghead'; h.textContent = name;
-      if (color) h.style.setProperty('--gc', color); pads.appendChild(h);
+      const h = document.createElement('div'); h.className = 'ghead';
+      h.innerHTML = (color ? `<span class="gdot" style="--gc:${color}"></span>` : '') + esc(name); pads.appendChild(h);
       list.forEach(f => pads.appendChild(padBtn(f)));
     });
   } else C.files.forEach(f => pads.appendChild(padBtn(f)));
@@ -670,7 +753,8 @@ function drawEdit() {
     const gs = () => C.groups.map(x => ({...x}));
     const move = d => { const l = gs(); [l[i], l[i + d]] = [l[i + d], l[i]]; saveGroups(l); };
     top.append(name,
-      mkBtn('🎨', () => { const l = gs(); const k = C.colors.indexOf(g.color); l[i].color = C.colors[(k + 1) % C.colors.length]; saveGroups(l); }),
+      mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color, false);
+        if (c) { const l = gs(); l[i].color = c; saveGroups(l); } }),
       mkBtn('▲', () => move(-1), '', i === 0),
       mkBtn('▼', () => move(1), '', i === C.groups.length - 1),
       mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[i].name = n.trim(); saveGroups(l); } }),
@@ -711,7 +795,11 @@ function drawEdit() {
     sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
     sel.value = meta.group || '';
     sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
-    opt2.append(sel,
+    const cb = mkBtn('🎨', async () => { const c = await pickColor(`Colore di "${label(file)}"`, meta.color, true);
+      if (c !== undefined) drawClips(await api('/api/clips/meta', {file, color: c})); });
+    if (meta.color) { cb.style.background = meta.color; cb.style.color = ink(meta.color); }
+    cb.title = 'Colore della clip';
+    opt2.append(sel, cb,
       mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
       mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
     if (!C.groups.length) sel.style.display = 'none';
@@ -826,20 +914,42 @@ $('#sFile').onchange = async () => {
 };
 
 // ------------------------------------------------------------ stanza
-async function joinRoom(text) {
-  if (!text) return toast('Incolla il link della stanza');
+async function joinRoom(text, channel, title) {
+  if (!text && !channel) return toast('Incolla il link della stanza');
+  if (channel && S.room && S.room.in_room && !confirm(`Lasciare la stanza attuale ed entrare in "${title || channel}"?`)) return;
   const b = $('#roomGo'); b.disabled = true; b.textContent = 'Entro nella stanza…';
   $('#roomMsg').textContent = 'Apro il link ed entro (fino a 40 secondi con i link di invito).';
   try {
-    const r = await api('/api/room/join', {url: text});
+    const r = await api('/api/room/join', channel ? {channel} : {url: text});
     $('#roomMsg').textContent = r.already ? `ClubPi è già in questa stanza${r.title ? ' (' + r.title + ')' : ''}.` : r.in_room
       ? `Dentro${r.title ? ': ' + r.title : ''} · ${r.on_stage ? 'sul palco, microfono ' + (r.mic === 'live' ? 'aperto' : 'chiuso') : 'in ascolto'}.`
       : 'Non sono riuscito a entrare' + (r.error ? ` (${r.error})` : '') + ': apri lo schermo remoto per vedere cosa chiede Clubhouse.';
-    if (r.in_room) { $('#roomUrl').value = ''; toast(r.already ? 'Già nella stanza' : 'Entrato nella stanza'); }
+    if (r.in_room) { $('#roomUrl').value = ''; $('#roomList').innerHTML = ''; toast(r.already ? 'Già nella stanza' : 'Entrato nella stanza'); }
   } catch (e) { $('#roomMsg').textContent = 'Errore: ' + e.message; }
   finally { b.disabled = false; b.textContent = 'Entra nella stanza'; poll(); }
 }
 $('#roomGo').onclick = () => joinRoom($('#roomUrl').value.trim());
+async function findRooms(q) {
+  const box = $('#roomList');
+  box.innerHTML = '<p class="hint">' + (q ? 'Cerco…' : 'Carico le stanze attive…') + '</p>';
+  let r;
+  try { r = await api('/api/rooms?q=' + encodeURIComponent(q || '')); }
+  catch (e) { box.innerHTML = '<p class="hint">Ricerca non riuscita: ' + esc(e.message) + '</p>'; return; }
+  box.innerHTML = '';
+  if (!r.rooms.length) { box.innerHTML = '<p class="hint">' + (q ? 'Nessuna stanza attiva per "' + esc(q) + '".' : 'Nessuna stanza attiva nella home.') + '</p>'; return; }
+  r.rooms.forEach(x => {
+    const d = document.createElement('div'); d.className = 'rm' + (x.current ? ' cur' : '');
+    const info = [x.club, x.listeners != null ? '👥 ' + x.listeners : null, x.speakers != null ? '🎙 ' + x.speakers : null,
+                  x.users && x.users.length ? x.users.join(', ') : null].filter(Boolean).join(' · ');
+    d.innerHTML = `<div class="tx"><b>${x.current ? '● ' : ''}${esc(x.title || x.channel)}</b><small>${esc(info)}</small></div>`;
+    const b = document.createElement('button'); b.textContent = x.current ? 'Ci sei' : 'Entra'; b.disabled = !!x.current;
+    b.onclick = () => joinRoom(null, x.channel, x.title);
+    d.appendChild(b); box.appendChild(d);
+  });
+}
+$('#roomFind').onclick = () => findRooms($('#roomQ').value.trim());
+$('#roomQ').onkeydown = e => { if (e.key === 'Enter') findRooms($('#roomQ').value.trim()); };
+$('#roomLive').onclick = () => { $('#roomQ').value = ''; findRooms(''); };
 $('#roomUrl').onkeydown = e => { if (e.key === 'Enter') joinRoom($('#roomUrl').value.trim()); };
 $('#roomPaste').onclick = async () => {
   try { const t = await navigator.clipboard.readText(); $('#roomUrl').value = t.trim(); if (/clubhouse\.com/i.test(t)) joinRoom(t.trim()); }
@@ -899,11 +1009,29 @@ $('#lgCodeGo').onclick = () => {
 $('#lgBack').onclick = async () => { await api('/api/screen/goto', {url: 'https://www.clubhouse.com/signin'}); setTimeout(loginRefresh, 2000); };
 
 // ------------------------------------------------------------ schermo
-$('#vncGo').onclick = async () => {
-  const v = await api('/api/vnc');
-  const q = new URLSearchParams({autoconnect: '1', resize: 'scale', reconnect: '1', password: v.password});
-  window.open(`https://${location.hostname}:${v.port}/vnc.html?${q}`, '_blank');
-};
+let vncInfo = null;
+async function vncUrl() {
+  vncInfo = vncInfo || await api('/api/vnc');
+  const q = new URLSearchParams({autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1500',
+                                 password: vncInfo.password, show_dot: '1'});
+  return `https://${location.hostname}:${vncInfo.port}/vnc.html?${q}`;
+}
+$('#vncGo').onclick = async () => window.open(await vncUrl(), '_blank');
+function vncShow(on) {
+  const w = $('#vncWrap');
+  if (on) {
+    vncUrl().then(u => {
+      w.style.setProperty('--ar', (vncInfo.width || 500) / (vncInfo.height || 900));
+      w.innerHTML = `<iframe src="${esc(u)}" allow="clipboard-read; clipboard-write" title="Schermo di Clubhouse"></iframe>`;
+      w.style.display = 'block'; $('#vncToggle').textContent = '✕  Nascondi lo schermo';
+      localStorage.setItem('clubpi_vnc', '1');
+    }).catch(() => {});
+  } else {
+    w.innerHTML = ''; w.style.display = 'none'; $('#vncToggle').textContent = '🖥  Mostra lo schermo di Clubhouse';
+    localStorage.removeItem('clubpi_vnc');
+  }
+}
+$('#vncToggle').onclick = () => vncShow(!$('#vncWrap').innerHTML);
 let shotUrl, shotT;
 async function refreshScreen() {
   try { const r = await api('/api/screen'); const blob = await r.blob();
@@ -911,7 +1039,7 @@ async function refreshScreen() {
 }
 $('#shotBox').ontoggle = () => { clearInterval(shotT);
   if ($('#shotBox').open) { refreshScreen(); shotT = setInterval(() => { if (tab() === 'acc' && document.visibilityState === 'visible') refreshScreen(); }, 2000); } };
-const later = () => setTimeout(refreshScreen, 700);
+const later = () => { if ($('#shotBox').open) setTimeout(refreshScreen, 700); };
 $('#screen').onclick = async e => { const r = e.target.getBoundingClientRect();
   await api('/api/screen/click', {x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height}); later(); };
 $('#typeGo').onclick = async () => { await api('/api/screen/type', {text: $('#typeTxt').value}); $('#typeTxt').value = ''; later(); };
