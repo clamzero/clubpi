@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-venv libportaudio2 pipewire-alsa pulseaudio-utils procps tini \
  && rm -rf /var/lib/apt/lists/*
-ARG SENDSPIN_VERSION=
+ARG SENDSPIN_VERSION=9.1.0
 RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir "sendspin${SENDSPIN_VERSION:+==$SENDSPIN_VERSION}" \
  && mkdir -p /data && chmod 777 /data
