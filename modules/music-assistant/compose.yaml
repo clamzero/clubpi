@@ -1,0 +1,21 @@
+# Modulo "music-assistant": il server Music Assistant (immagine ufficiale).
+# Riunisce i servizi musicali (YouTube Music, Spotify, Plex, Tidal, radio, ...) e
+# li fa suonare sui lettori della rete, tra cui "ClubPi" (modulo ma-player).
+# Se hai già Music Assistant (per esempio come add-on di Home Assistant) non serve:
+# usa solo il modulo ma-player.
+# Interfaccia: http://<computer>:8095
+name: music-assistant
+services:
+  music-assistant:
+    image: ghcr.io/music-assistant/server:${MA_VERSION:-latest}
+    container_name: music-assistant
+    restart: unless-stopped
+    network_mode: host          # obbligatoria: deve trovare i lettori in rete (mDNS, SSDP)
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      LOG_LEVEL: info
+    volumes:
+      - music_assistant_data:/data
+volumes:
+  music_assistant_data:
+    name: music_assistant_data

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Avvio del container ClubPi: schermo virtuale, VNC, noVNC e pannello (con Chromium).
+# Se uno dei processi si ferma, il container esce e Docker lo riavvia.
+set -u
+CONF=$HOME/.config/clubpi
+mkdir -p "$CONF" "$HOME/.local/share/clubpi"
+
+# Configurazione: al primo avvio (volume vuoto) crea clubpi.env con un token nuovo.
+if [ ! -f "$CONF/clubpi.env" ]; then
+  sed "s/^CLUBPI_TOKEN=.*/CLUBPI_TOKEN=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)/" \
+    /opt/clubpi/clubpi.env.example > "$CONF/clubpi.env"
+  echo "ClubPi: creato $CONF/clubpi.env (token nuovo)"
+fi
+set -a; . "$CONF/clubpi.env"; set +a
+if [ ! -f "$CONF/vnc.passwd" ]; then
+  head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 8 > "$CONF/vnc.pass"
+  x11vnc -storepasswd "$(cat "$CONF/vnc.pass")" "$CONF/vnc.passwd" >/dev/null 2>&1
+fi
+
+# L'audio è quello del computer (host/setup-audio.sh: clubpi-audio e clubpi-dsp).
+echo "ClubPi: attendo l'audio del computer (clubmix, clubmic)…"
+until pactl list short sinks 2>/dev/null | grep -qw clubmix && \
+      pactl list short sources 2>/dev/null | grep -qw clubmic; do sleep 2; done
+echo "ClubPi: audio pronto"
+
+rm -f /tmp/.X99-lock
+Xvfb :99 -screen 0 "${CLUBPI_VIEWPORT_W:-500}x${CLUBPI_VIEWPORT_H:-900}x24" -nolisten tcp &
+for _ in $(seq 50); do xdpyinfo -display :99 >/dev/null 2>&1 && break; sleep 0.2; done
+x11vnc -display :99 -localhost -rfbport 5900 -forever -shared -rfbauth "$CONF/vnc.passwd" -noxdamage -quiet &
+websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 >/dev/null 2>&1 &
+# Il profilo di Chromium può avere un blocco rimasto da un arresto brusco.
+rm -f "$HOME/.local/share/clubpi/chromium/Singleton"*
+/opt/venv/bin/uvicorn clubpi.app:app --host 127.0.0.1 --port "${CLUBPI_PANEL_PORT:-8099}" &
+wait -n
+echo "ClubPi: un processo si è fermato, il container riparte"
+exit 1

@@ -1,0 +1,38 @@
+# Modulo "clubpi": Clubhouse web in Chromium, pannello di controllo, noVNC.
+# Richiede l'audio di base sul computer (host/setup-audio.sh).
+# Avvio: ./clubpi.sh up   (oppure Portainer: Add stack -> Repository, percorso modules/clubpi/compose.yaml)
+name: clubpi
+services:
+  clubpi:
+    image: ${CLUBPI_IMAGE_PREFIX:-}clubpi:${CLUBPI_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: modules/clubpi/Dockerfile
+    container_name: clubpi
+    restart: unless-stopped
+    network_mode: host          # pannello 127.0.0.1:8099, noVNC 127.0.0.1:6080, DLNA :8098
+    shm_size: 1gb
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      XDG_RUNTIME_DIR: /run/user/${PUID:-1000}
+      PULSE_SERVER: unix:/run/user/${PUID:-1000}/pulse/native
+      CLUBPI_PANEL_PORT: ${CLUBPI_PANEL_PORT:-8099}
+      CLUBPI_STREAM_PORT: ${CLUBPI_STREAM_PORT:-8098}
+      CLUBPI_MA_URL: ${CLUBPI_MA_URL:-http://127.0.0.1:8095}
+      CLUBPI_MA_PUBLIC_URL: ${CLUBPI_MA_PUBLIC_URL:-}
+    volumes:
+      - clubpi_config:/home/pi/.config/clubpi            # clubpi.env (token), state.json, VNC
+      - clubpi_chromium:/home/pi/.local/share/clubpi     # profilo Chromium (login Clubhouse)
+      - ${CLUBPI_CLIPS_DIR:-/home/pi/clubpi-media/samples}:/home/pi/clubpi-media/samples   # clip
+      - type: bind                                       # audio del computer (PipeWire dell'utente)
+        source: /run/user
+        target: /run/user
+        bind:
+          propagation: rslave
+      - /run/dbus:/run/dbus                              # Bluetooth (bluetoothctl)
+volumes:
+  clubpi_config:
+    name: clubpi_config
+  clubpi_chromium:
+    name: clubpi_chromium

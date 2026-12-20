@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<title>ClubPi</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root { --bg:#14161a; --card:#1e2127; --line:#2c3039; --txt:#e9ebef; --dim:#9aa1ad;
+          --acc:#f2c94c; --red:#e5534b; --green:#3fb950; --blue:#58a6ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+         font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding-bottom:calc(72px + env(safe-area-inset-bottom)); }
+  header { padding:12px 16px 6px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.3px; }
+  #roomBadge { color:var(--dim); font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #roomBadge.in { color:var(--green); }
+  section { display:none; padding:8px 14px; }
+  section.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:13px; text-transform:uppercase; color:var(--dim); margin:0 0 10px; letter-spacing:.6px; font-weight:600;
+             display:flex; justify-content:space-between; align-items:center; }
+  button { background:#2a2e36; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:12px; font:inherit; cursor:pointer; }
+  button:active { transform:scale(.97); }
+  button:disabled { opacity:.5; }
+  button.on { border-color:var(--acc); color:var(--acc); }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > * { flex:1; }
+  .big { width:100%; padding:18px 12px; font-size:18px; font-weight:700; border-radius:16px; }
+  .big.live { background:var(--green); color:#08130b; border-color:var(--green); }
+  .big.muted { background:var(--red); color:#1a0706; border-color:var(--red); }
+  .big:disabled { color:var(--dim); opacity:.7; }
+  .onair { text-align:center; font-weight:700; padding:10px; border-radius:12px; margin-bottom:4px; background:#2a2e36; color:var(--dim); }
+  .onair.yes { background:#16331d; color:var(--green); }
+  .onair.no { background:#3a1715; color:#ff8a80; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  input[type=text], input[type=search], input[type=tel], input[type=url], select {
+    width:100%; background:#101216; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:11px; font:inherit; }
+  .label { font-size:13px; color:var(--dim); display:flex; justify-content:space-between; margin:10px 0 4px; }
+  .hint { color:var(--dim); font-size:13px; margin:8px 0 0; }
+  .meter { height:8px; background:#101216; border-radius:4px; overflow:hidden; border:1px solid var(--line); }
+  .meter div { height:100%; width:0; background:linear-gradient(90deg,var(--green) 0 70%,var(--acc) 70% 90%,var(--red) 90%);
+               background-size:calc(100vw - 60px) 100%; transition:width .12s linear; }
+  .pill { display:inline-block; font-size:12px; font-weight:600; padding:3px 8px; border-radius:20px; background:#2a2e36; color:var(--dim); text-transform:none; letter-spacing:0; }
+  .pill.ok { background:#16331d; color:var(--green); }
+  .pill.warn { background:#3a2e10; color:var(--acc); }
+  .pill.bad { background:#3a1715; color:#ff8a80; }
+  .track { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sub { color:var(--dim); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-height:18px; }
+  .progress { height:4px; background:var(--line); border-radius:2px; overflow:hidden; margin:8px 0 10px; }
+  .progress div { height:100%; background:var(--acc); width:0; }
+  .ctl button { font-size:20px; padding:12px 0; }
+  .stream { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+  .stream .label { margin-top:0; }
+  .badge { font-size:11px; padding:2px 6px; border-radius:6px; background:#2a2e36; color:var(--dim); margin-left:6px; }
+  .badge.mix { background:#2d3a1f; color:#a6d36a; }
+  /* clip */
+  .pads { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .pads button { min-height:78px; padding:8px 6px; font-size:14px; font-weight:600; word-break:break-word; position:relative; border-radius:14px; }
+  .pads button.play { background:#3a2e10; border-color:var(--acc); color:var(--acc); animation:pulse 1s ease-in-out infinite alternate; }
+  .pads button .lp { position:absolute; top:4px; right:6px; font-size:11px; opacity:.8; }
+  .pads button.g { border-left:5px solid var(--gc); }
+  .pads .ghead { grid-column:1/-1; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px;
+                 color:var(--gc, var(--dim)); margin:6px 0 -2px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
+  .chips button { flex:0 0 auto; padding:7px 12px; font-size:14px; border-radius:20px; }
+  .chips button.on { background:var(--gc, var(--acc)); border-color:var(--gc, var(--acc)); color:#111; }
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button { flex:1 1 30%; padding:10px 4px; font-size:14px; }
+  .seg button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .alert { background:#3a2e10; color:var(--acc); border-radius:12px; padding:10px; margin-bottom:8px; font-size:14px; display:none; }
+  .alert button { margin-top:8px; width:100%; padding:8px; }
+  .srow select { width:auto; flex:1; padding:7px; font-size:14px; }
+  .outs { display:flex; flex-direction:column; gap:6px; }
+  .outs button { display:flex; align-items:center; gap:10px; text-align:left; padding:10px 12px; font-size:15px; }
+  .outs button.on { border-color:var(--acc); background:#3a2e10; }
+  .outs button .ic { font-size:20px; width:26px; text-align:center; }
+  .outs button .tx { flex:1; min-width:0; }
+  .outs button .tx small { display:block; color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .outs button .ck { font-size:18px; }
+  .btl { margin-top:8px; }
+  .btl .srow .top span small { color:var(--dim); }
+  .gdot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--gc); vertical-align:middle; }
+  @keyframes pulse { from { box-shadow:0 0 0 0 #f2c94c55; } to { box-shadow:0 0 0 4px #f2c94c22; } }
+  .srow { padding:8px 0; border-top:1px solid var(--line); }
+  .srcs { margin-bottom:10px; }
+  .srcs button { position:relative; }
+  .srcs button i { position:absolute; top:5px; right:6px; width:8px; height:8px; border-radius:50%; }
+  .srcs button i.on { background:#3ecf6e; }
+  .src { display:none; }
+  .src.on { display:block; }
+  .tgl { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--dim); margin-top:12px; }
+  .tgl input { width:auto; }
+  .btnlink { display:block; text-align:center; margin-top:10px; padding:12px; border-radius:10px; background:#2a2e36;
+             border:1px solid var(--line); color:var(--txt); text-decoration:none; }
+  .qi { display:flex; gap:6px; align-items:center; border-top:1px solid var(--line); padding:6px 0; font-size:14px; }
+  .qi span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  .qi.cur span { color:var(--acc); font-weight:600; }
+  .qi button { flex:0 0 auto; padding:4px 10px; font-size:14px; }
+  .srow:first-child { border-top:0; }
+  .srow .top { display:flex; align-items:center; gap:6px; }
+  .srow .top span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+  .srow button { flex:0 0 auto; padding:8px 10px; font-size:15px; }
+  .srow .del { color:var(--red); }
+  .srow .opt { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; color:var(--dim); }
+  .srow .opt input { flex:1; }
+  .srow .opt b { width:42px; text-align:right; font-weight:normal; }
+  /* account */
+  #screen { width:100%; border-radius:10px; border:1px solid var(--line); display:block; touch-action:manipulation; margin-top:10px; }
+  .keys { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .keys button { flex:1 1 30%; padding:10px 4px; font-size:14px; }
+  details summary { color:var(--dim); font-size:14px; cursor:pointer; padding:4px 0; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0f1114; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; border:0; border-radius:0; background:none; padding:14px 0; color:var(--dim); }
+  nav button.on { color:var(--acc); }
+  #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#000d; max-width:90vw;
+           padding:8px 14px; border-radius:20px; font-size:14px; display:none; text-align:center; z-index:9; }
+</style>
+</head>
+<body>
+<header><h1>ClubPi</h1><span id="roomBadge">…</span></header>
+
+<!-- ============================================================ DIRETTA -->
+<section id="t-live" class="on">
+  <div class="card">
+    <div id="chAlert" class="alert"><b>Clubhouse dice:</b> <span id="chAlertTxt"></span>
+      <button id="chAlertOk">Chiudi l'avviso</button></div>
+    <div id="onAir" class="onair">…</div>
+    <div class="label"><span>1 · Audio di ClubPi (musica e clip)</span></div>
+    <button id="micBtn" class="big">…</button>
+    <div class="label"><span>2 · Microfono dell'account in Clubhouse</span></div>
+    <button id="roomMicBtn" class="big" disabled>Non sei sul palco</button>
+    <div class="label"><span>Segnale nel mix</span><span id="lvMixTxt"></span></div>
+    <div class="meter"><div id="lvMix"></div></div>
+    <div class="label"><span>Segnale verso la stanza</span><span id="lvOutTxt"></span></div>
+    <div class="meter"><div id="lvOut"></div></div>
+    <div class="label"><span>Livello in uscita</span><span id="micVolTxt"></span></div>
+    <input id="micVol" type="range" min="0" max="150">
+  </div>
+
+  <div class="card">
+    <h2>Musica <span id="muPill" class="pill">…</span></h2>
+    <div class="seg srcs" id="srcSeg">
+      <button data-src="plexamp">Plexamp<i></i></button>
+      <button data-src="ma">Music Assistant<i></i></button>
+      <button data-src="link">Link<i></i></button>
+    </div>
+
+    <div id="src-plexamp" class="src">
+    <div class="label"><span>Plexamp</span><span id="pxLink" class="pill">…</span></div>
+    <div class="track" id="pxTitle">—</div>
+    <div class="sub" id="pxSub"></div>
+    <div class="progress"><div id="pxProg"></div></div>
+    <div class="row ctl">
+      <button data-px="skipPrevious">⏮</button><button data-px="playPause" id="pxPlay">⏯</button>
+      <button data-px="skipNext">⏭</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="pxFade">🌙 Sfuma e pausa</button>
+      <button id="pxShuffle" style="flex:0 0 auto">🔀</button>
+      <button id="pxRepeat" style="flex:0 0 auto">🔁</button>
+    </div>
+    <div class="label"><span>Volume Plexamp</span><span id="pxVolTxt"></span></div>
+    <input id="pxVol" type="range" min="0" max="100">
+    <button id="pxFix" style="width:100%;margin-top:8px;display:none"></button>
+    <p class="hint">Scegli i brani dall'app Plexamp sul telefono: tocca l'icona del lettore e seleziona <b>ClubPi</b>.</p>
+    </div>
+
+    <div id="src-ma" class="src">
+    <div class="label"><span>Music Assistant</span><span id="maLink" class="pill">…</span></div>
+    <div class="track" id="maTitle">—</div>
+    <div class="sub" id="maSub"></div>
+    <div class="label"><span>Volume del lettore ClubPi</span><span id="maVolTxt"></span></div>
+    <input id="maVol" type="range" min="0" max="150">
+    <a id="maOpen" class="btnlink" target="_blank" rel="noopener">🎶 Apri Music Assistant</a>
+    <p class="hint">Scegli la musica dall'app o dall'interfaccia di Music Assistant (YouTube Music, Spotify, Plex, radio…) e il lettore <b>ClubPi</b>. Lì puoi anche attivare Spotify Connect e AirPlay per il lettore ClubPi: così suoni direttamente dall'app Spotify o da un iPhone.</p>
+    </div>
+
+    <div id="src-link" class="src">
+    <div class="row">
+      <input id="lkQ" type="search" placeholder="Link o cosa cercare su YouTube" enterkeyhint="go" autocomplete="off">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="lkPlay">▶ Suona</button><button id="lkAdd">＋ In coda</button>
+    </div>
+    <div class="track" id="lkTitle" style="margin-top:10px">—</div>
+    <div class="sub" id="lkSub"></div>
+    <div class="progress"><div id="lkProg"></div></div>
+    <div class="row ctl">
+      <button data-lk="prev">⏮</button><button data-lk="toggle" id="lkToggle">⏯</button>
+      <button data-lk="next">⏭</button><button data-lk="stop">⏹</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button data-lk="fade" id="lkFade">🌙 Sfuma e pausa</button></div>
+    <div class="label"><span>Volume del link</span><span id="lkVolTxt"></span></div>
+    <input id="lkVol" type="range" min="0" max="130">
+    <div id="lkList"></div>
+    <p class="hint">Incolla un link (YouTube, YouTube Music, SoundCloud, Bandcamp, Mixcloud, una radio, un file audio, una playlist) o scrivi cosa cercare. Puoi anche usare <b>Condividi → ClubPi</b> da un'altra app.</p>
+    </div>
+
+    <label class="tgl"><input type="checkbox" id="muExcl"> Una sorgente alla volta (le altre vanno in pausa)</label>
+    <div class="label" style="margin-top:14px"><span>🔊 Dove suona</span><span id="outScanTxt"></span></div>
+    <div class="outs" id="outList"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="outScan">🔎 Cerca dispositivi</button><button id="btOpen">ᛒ Casse Bluetooth</button>
+    </div>
+    <div id="btBox" class="btl" style="display:none"></div>
+    <p class="hint">In "Dove suona" puoi accendere più uscite insieme: la musica (di qualunque sorgente) è la stessa ovunque. I ricevitori DLNA vanno qualche secondo in ritardo.</p>
+  </div>
+
+  <div class="card" id="dspCard" style="display:none">
+    <h2>Compressore <span id="dspPill" class="pill">…</span></h2>
+    <div class="seg" id="dspSeg"></div>
+    <p class="hint" id="dspDesc">Livella il volume di musica e clip prima della stanza. Il misuratore "verso la stanza" mostra il risultato.</p>
+  </div>
+
+  <div class="card">
+    <h2>Mixer</h2>
+    <div class="label"><span>Volume generale del mix</span><span id="mxMasterTxt"></span></div>
+    <input id="mxMaster" type="range" min="0" max="150">
+    <div id="mxStreams"></div>
+  </div>
+</section>
+
+<!-- ============================================================ CLIP -->
+<section id="t-clip">
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <button id="sUpload">⬆ Carica</button><button id="sEdit">✎ Modifica</button>
+      <input id="sFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.opus,.flac,.m4a,.aac" multiple hidden>
+    </div>
+    <div class="chips" id="gChips"></div>
+    <div class="pads" id="pads"></div>
+    <div id="sEditList" style="display:none"></div>
+    <div id="gEdit" style="display:none"></div>
+  </div>
+  <div class="card">
+    <button id="sStop" class="big" style="font-size:16px">⏹ Ferma tutte le clip</button>
+    <div class="label"><span>Volume di tutte le clip</span><span id="sMasterTxt"></span></div>
+    <input id="sMaster" type="range" min="0" max="150">
+    <div class="row" style="margin-top:10px">
+      <button id="sSolo">Una alla volta: no</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="sDuck">🔉 Musica sotto le clip: sì</button>
+    </div>
+    <div class="label"><span>Livello della musica durante le clip</span><span id="sDuckLvTxt"></span></div>
+    <input id="sDuckLv" type="range" min="0" max="100">
+    <p class="hint">Tocca una clip per farla partire, toccala di nuovo per fermarla. Con "Musica sotto le clip" Plexamp si abbassa mentre suona una clip e torna su quando finisce. In "Modifica": volume, ripetizione 🔁, gruppo e 🔉 per ogni clip, e i gruppi (nome e colore).</p>
+  </div>
+</section>
+
+<!-- ============================================================ ACCOUNT -->
+<section id="t-acc">
+  <div class="card">
+    <h2>Stanza <span id="roomPill" class="pill">…</span></h2>
+    <div class="track" id="roomTitle"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="roomUrl" type="url" placeholder="Incolla il link della stanza" autocomplete="off">
+      <button id="roomPaste" style="flex:0 0 auto" title="Incolla">📋</button>
+    </div>
+    <button id="roomGo" style="width:100%;margin-top:8px">Entra nella stanza</button>
+    <button id="roomLeave" style="width:100%;margin-top:8px;display:none">Esci dalla stanza</button>
+    <button id="installBtn" style="width:100%;margin-top:8px;display:none">📲 Installa ClubPi sul telefono</button>
+    <p class="hint" id="roomMsg">Va bene anche il messaggio di condivisione intero: il link lo trovo io.</p>
+    <p class="hint" id="shareHint"></p>
+  </div>
+
+  <div class="card" id="loginCard" style="display:none">
+    <h2>Accesso a Clubhouse</h2>
+    <div id="loginPhone">
+      <div class="row">
+        <select id="lgCountry" style="flex:0 0 42%"><option value="it">Italia +39</option></select>
+        <input id="lgNumber" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="Numero, senza prefisso">
+      </div>
+      <button id="lgPhoneGo" style="width:100%;margin-top:8px">Invia il numero e ricevi l'SMS</button>
+    </div>
+    <div id="loginCode" style="display:none">
+      <input id="lgCode" type="tel" inputmode="numeric" autocomplete="one-time-code" placeholder="Codice ricevuto via SMS">
+      <div class="row" style="margin-top:8px">
+        <button id="lgCodeGo">Conferma il codice</button>
+        <button id="lgBack" style="flex:0 0 auto">Cambia numero</button>
+      </div>
+    </div>
+    <p class="hint" id="lgMsg"></p>
+  </div>
+
+  <div class="card">
+    <h2>Schermo</h2>
+    <button id="vncGo" style="width:100%">🖥  Apri lo schermo remoto (pagina vera)</button>
+    <div class="row" style="margin-top:8px"><button id="reloadPage">Ricarica la pagina</button></div>
+    <details id="shotBox" style="margin-top:10px">
+      <summary>Schermo nel pannello (immagine)</summary>
+      <img id="screen" alt="Schermo di Clubhouse">
+      <div class="row" style="margin-top:8px">
+        <input id="typeTxt" type="text" placeholder="Testo da digitare" autocomplete="off">
+        <button id="typeGo" style="flex:0 0 auto">Invia</button>
+      </div>
+      <div class="keys">
+        <button data-k="Enter">Invio</button><button data-k="Backspace">⌫</button>
+        <button data-k="Tab">Tab</button><button data-k="Escape">Esc</button>
+        <button id="scrUp">▲ Su</button><button id="scrDown">▼ Giù</button>
+      </div>
+    </details>
+  </div>
+</section>
+
+<nav>
+  <button data-t="live" class="on">🎚 Diretta</button>
+  <button data-t="clip">🎛 Clip</button>
+  <button data-t="acc">👤 Account</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let token = localStorage.getItem('clubpi_token') || '';
+const qs = new URLSearchParams(location.search);
+if (qs.get('token')) { token = qs.get('token'); localStorage.setItem('clubpi_token', token); }
+const sharedText = [qs.get('room'), qs.get('url'), qs.get('text'), qs.get('title')].filter(Boolean).join(' ');
+const fromShare = location.pathname === '/share';   // "Condividi → ClubPi" dall'app installata
+const startTab = qs.get('tab');
+if (qs.toString() || fromShare) history.replaceState(null, '', '/');
+
+const toast = (m, ms) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', ms || (m.startsWith('⚠') ? 5000 : 2200)); };
+
+async function api(path, body) {
+  const opt = { headers: {'x-token': token} };
+  if (body !== undefined) { opt.method = 'POST'; opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  if (r.status === 401) { token = prompt('Token di ClubPi') || ''; localStorage.setItem('clubpi_token', token); return api(path, body); }
+  if (!r.ok) { let d; try { d = (await r.json()).detail } catch { d = r.statusText }
+    toast('Errore: ' + d); throw new Error(d); }
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
+}
+const gateWarn = () => { if (S.mic_muted) setTimeout(() =>
+  toast('⚠ Audio di ClubPi SILENZIATO: in stanza non si sente. Tocca il pulsante 1 in Diretta.'), 500); };
+
+// ------------------------------------------------------------ schede
+const tab = () => document.querySelector('nav button.on').dataset.t;
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 't-' + b.dataset.t));
+  if (b.dataset.t === 'acc') { loginRefresh(); if ($('#shotBox').open) refreshScreen(); }
+  if (b.dataset.t === 'clip') loadClips();
+  levelsStream();
+});
+
+// ------------------------------------------------------------ stato (una richiesta ogni 1,5 s)
+let S = {}, busy = new Set();
+const dragging = el => busy.has(el);
+function render(s) {
+  S = s;
+  // stanza
+  const r = s.room || {};
+  const rb = $('#roomBadge');
+  rb.className = r.in_room ? 'in' : '';
+  rb.textContent = r.in_room ? '● ' + (r.title || 'In stanza') + (r.on_stage ? ' · sul palco' : ' · ascolto') : 'Fuori dalle stanze';
+  $('#roomPill').className = 'pill ' + (r.in_room ? 'ok' : '');
+  $('#roomPill').textContent = r.in_room ? (r.on_stage ? 'sul palco' : 'in ascolto') : 'fuori';
+  $('#roomTitle').textContent = r.in_room ? (r.title || r.channel || '') : '';
+  $('#roomLeave').style.display = r.in_room ? '' : 'none';
+  // pulsanti audio
+  const rm = $('#roomMicBtn');
+  if (!rm.busy) {
+    rm.disabled = !s.room_mic; rm.className = 'big ' + (s.room_mic || '');
+    rm.textContent = s.room_mic === 'live' ? '🎤  APERTO · tocca per chiudere' :
+                     s.room_mic === 'muted' ? '🔕  CHIUSO · tocca per aprire' :
+                     r.in_room ? 'In ascolto: non sei sul palco' : 'Non sei in una stanza';
+  }
+  const m = $('#micBtn');
+  m.textContent = s.mic_muted ? '🔇  SILENZIATO · tocca per mandarlo' : '🎵  PASSA · tocca per silenziare';
+  m.className = 'big ' + (s.mic_muted ? 'muted' : 'live');
+  const oa = $('#onAir'), heard = !s.mic_muted && s.room_mic === 'live';
+  oa.className = 'onair ' + (heard ? 'yes' : 'no');
+  oa.textContent = heard ? '● IN ONDA: la stanza ti sente' :
+    !r.in_room ? '○ Non sei in una stanza (vai in Account)' :
+    !s.room_mic ? '○ Sei in ascolto, non sul palco' :
+    s.mic_muted && s.room_mic === 'muted' ? '○ Non in onda: 1 e 2 sono chiusi' :
+    s.mic_muted ? '○ Non in onda: l\'audio di ClubPi (1) è silenziato' :
+                  '○ Non in onda: il microfono in Clubhouse (2) è chiuso';
+  if (!dragging('micVol') && s.mic_volume != null) { $('#micVol').value = s.mic_volume; $('#micVolTxt').textContent = s.mic_volume + '%'; }
+  if (!levelsOn) showLevels(s.levels || {});
+  const al = (s.room || {}).alert;
+  $('#chAlert').style.display = al ? '' : 'none'; $('#chAlertTxt').textContent = al || '';
+  renderPlexamp(s.plexamp || {});
+  renderLink(s.link || {});
+  renderMa(s.ma || {});
+  renderMusic(s);
+  if (s.dsp && dspPresets.length) renderDsp(s.dsp);
+  renderMixer(s.streams || {list: []});
+  if (s.clips_playing) markPlaying(s.clips_playing);
+}
+let pollT;
+async function poll() {
+  clearTimeout(pollT);
+  if (document.visibilityState === 'visible') { try { render(await api('/api/status')) } catch {} }
+  pollT = setTimeout(poll, 1500);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); levelsStream(); });
+
+// ------------------------------------------------------------ livelli (SSE quando la Diretta è aperta)
+let es = null, levelsOn = false;
+function showLevels(l) {
+  for (const [k, id] of [['mix', 'lvMix'], ['out', 'lvOut']]) {
+    const v = l[k] || 0; $('#' + id).style.width = v + '%';
+    $('#' + id + 'Txt').textContent = v ? (Math.round(v * 0.6 - 60) + ' dB') : 'silenzio';
+  }
+}
+function levelsStream() {
+  const want = tab() === 'live' && document.visibilityState === 'visible';
+  if (want && !es) {
+    es = new EventSource('/api/levels?token=' + encodeURIComponent(token));
+    es.onmessage = e => { levelsOn = true; showLevels(JSON.parse(e.data)); };
+    es.onerror = () => { levelsOn = false; };
+  } else if (!want && es) { es.close(); es = null; levelsOn = false; }
+}
+
+// ------------------------------------------------------------ cursori
+function slider(el, txt, send, fmt = v => v + '%') {
+  el.oninput = () => { busy.add(el.id); $(txt).textContent = fmt(el.value); };
+  el.onchange = async () => { try { await send(+el.value); } finally { busy.delete(el.id); } };
+}
+slider($('#micVol'), '#micVolTxt', v => api('/api/mic', {volume: v}));
+slider($('#mxMaster'), '#mxMasterTxt', v => api('/api/mixer', {master: v}));
+slider($('#pxVol'), '#pxVolTxt', v => api('/api/plexamp', {action: 'volume', value: v}).then(renderPlexamp));
+slider($('#lkVol'), '#lkVolTxt', v => api('/api/link/control', {action: 'volume', value: v}).then(renderLink));
+slider($('#maVol'), '#maVolTxt', v => S.ma && S.ma.stream_id != null && api('/api/mixer', {id: S.ma.stream_id, volume: v}));
+slider($('#sMaster'), '#sMasterTxt', v => api('/api/clips/settings', {master: v}).then(drawClips));
+
+// ------------------------------------------------------------ pulsanti audio
+$('#micBtn').onclick = async () => { await api('/api/mic/toggle', {}); poll(); };
+$('#roomMicBtn').onclick = async () => {
+  const rm = $('#roomMicBtn'); rm.busy = true; rm.disabled = true; rm.textContent = 'Clubhouse: …';
+  try { await api('/api/room/mic', {muted: 'toggle'}); } catch {}
+  rm.busy = false; poll();
+};
+
+// ------------------------------------------------------------ Plexamp
+const mmss = ms => { if (ms == null) return ''; const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function renderPlexamp(p) {
+  const L = {
+    mix:     ['ok',   '● collegato a ClubPi · nel mix'],
+    away:    ['ok',   '● collegato · fuori dalla diretta'],
+    ready:   ['ok',   '● collegato a ClubPi'],
+    outside: ['bad',  '⚠ suona fuori dal mix'],
+    noapi:   ['bad',  p.ctl === 'docker' ? '⚠ non risponde (container plexamp)' : '⚠ non risponde'],
+    off:     ['bad',  '○ spento'],
+  }[p.link] || ['', '…'];
+  $('#pxLink').className = 'pill ' + L[0]; $('#pxLink').textContent = L[1];
+  const fix = $('#pxFix');
+  fix.style.display = (p.link === 'outside' || (['noapi', 'off'].includes(p.link) && p.ctl !== 'docker')) ? '' : 'none';
+  fix.textContent = p.link === 'outside' ? 'Riporta Plexamp sulle sue uscite' : p.link === 'off' ? 'Avvia Plexamp' : 'Riavvia Plexamp';
+  fix.dataset.link = p.link; fix.dataset.sid = p.stream_id || '';
+  const playing = p.state === 'playing';
+  $('#pxTitle').textContent = p.title ? (playing ? '' : '⏸ ') + p.title : (p.link === 'off' || p.link === 'noapi' ? '—' : 'Niente in coda');
+  $('#pxSub').textContent = [p.artist, p.album].filter(Boolean).join(' · ') + (p.duration ? `  ·  ${mmss(p.time)} / ${mmss(p.duration)}` : '');
+  $('#pxProg').style.width = (p.duration ? 100 * (p.time || 0) / p.duration : 0) + '%';
+  $('#pxPlay').textContent = playing ? '⏸' : '▶';
+  $('#pxShuffle').classList.toggle('on', !!p.shuffle);
+  $('#pxRepeat').classList.toggle('on', !!p.repeat);
+  $('#pxRepeat').textContent = p.repeat === 1 ? '🔂' : '🔁';
+  if (!dragging('pxVol') && p.volume != null) { $('#pxVol').value = p.volume; $('#pxVolTxt').textContent = p.volume + '%'; }
+}
+document.querySelectorAll('[data-px]').forEach(b => b.onclick = async () => {
+  renderPlexamp(await api('/api/plexamp', {action: b.dataset.px}));
+  if (b.dataset.px === 'playPause' && S.plexamp && S.plexamp.state !== 'playing') gateWarn();
+});
+$('#pxFade').onclick = async () => { const b = $('#pxFade'); b.disabled = true; b.textContent = '🌙 Sfumo…';
+  try { renderPlexamp(await api('/api/plexamp', {action: 'fade'})); } finally { b.disabled = false; b.textContent = '🌙 Sfuma e pausa'; } };
+$('#pxShuffle').onclick = async () => renderPlexamp(await api('/api/plexamp', {action: 'shuffle', value: !(S.plexamp || {}).shuffle}));
+$('#pxRepeat').onclick = async () => renderPlexamp(await api('/api/plexamp', {action: 'repeat', value: (((S.plexamp || {}).repeat || 0) + 1) % 3}));
+$('#pxFix').onclick = async () => {
+  const f = $('#pxFix');
+  if (f.dataset.link === 'outside') await api('/api/plexamp', {action: 'route'});
+  else { f.disabled = true; f.textContent = 'Riavvio…'; try { await api('/api/plexamp', {action: 'restart'}); } finally { f.disabled = false; } }
+  poll();
+};
+
+// ------------------------------------------------------------ musica: sorgenti
+let srcPick = localStorage.getItem('clubpi_src') || '', lastPlaying = '';
+function showSrc(k) {
+  document.querySelectorAll('#srcSeg button').forEach(b => b.classList.toggle('on', b.dataset.src === k));
+  document.querySelectorAll('.src').forEach(d => d.classList.toggle('on', d.id === 'src-' + k));
+}
+document.querySelectorAll('#srcSeg button').forEach(b => b.onclick = () => {
+  srcPick = b.dataset.src; localStorage.setItem('clubpi_src', srcPick); showSrc(srcPick); });
+function renderMusic(s) {
+  const on = {plexamp: (s.plexamp || {}).state === 'playing', ma: (s.ma || {}).state === 'playing',
+              link: (s.link || {}).state === 'playing'};
+  document.querySelectorAll('#srcSeg button').forEach(b => b.querySelector('i').className = on[b.dataset.src] ? 'on' : '');
+  const now = Object.keys(on).find(k => on[k]) || '';
+  // Quando parte una sorgente si mostra la sua scheda.
+  if (now && now !== lastPlaying) { srcPick = now; localStorage.setItem('clubpi_src', now); }
+  lastPlaying = now;
+  showSrc(srcPick || 'plexamp');
+  const names = {plexamp: 'Plexamp', ma: 'Music Assistant', link: 'Link'};
+  const p = $('#muPill');
+  if (s.ducking) { p.className = 'pill warn'; p.textContent = '🔉 abbassata per la clip'; }
+  else { p.className = 'pill ' + (now ? 'ok' : ''); p.textContent = now ? '▶ ' + names[now] : 'in pausa'; }
+  $('#muExcl').checked = s.music_exclusive !== false;
+}
+$('#muExcl').onchange = e => api('/api/music/settings', {exclusive: e.target.checked});
+
+// ------------------------------------------------------------ lettore da link
+function renderLink(l) {
+  const playing = l.state === 'playing', idle = !l.state || l.state === 'off' || l.state === 'stopped';
+  $('#lkTitle').textContent = idle ? 'Niente in riproduzione' : (playing ? '' : '⏸ ') + (l.title || '…');
+  $('#lkSub').textContent = idle ? '' : [l.count > 1 ? `brano ${(l.pos || 0) + 1} di ${l.count}` : '',
+    l.duration ? `${mmss(l.time)} / ${mmss(l.duration)}` : (l.time != null ? mmss(l.time) + ' · in diretta' : '')].filter(Boolean).join('  ·  ');
+  $('#lkProg').style.width = (l.duration ? 100 * (l.time || 0) / l.duration : 0) + '%';
+  $('#lkToggle').textContent = playing ? '⏸' : '▶';
+  if (!dragging('lkVol') && l.volume != null) { $('#lkVol').value = l.volume; $('#lkVolTxt').textContent = l.volume + '%'; }
+  const box = $('#lkList'), pl = l.playlist || [];
+  const key = JSON.stringify(pl);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.innerHTML = '';
+  pl.forEach(it => {
+    const d = document.createElement('div'); d.className = 'qi' + (it.current ? ' cur' : '');
+    d.innerHTML = `<span>${esc(it.title)}</span><button title="Togli">✕</button>`;
+    d.querySelector('span').onclick = async () => renderLink(await api('/api/link/control', {action: 'jump', value: it.i}));
+    d.querySelector('button').onclick = async () => renderLink(await api('/api/link/control', {action: 'remove', value: it.i}));
+    box.appendChild(d);
+  });
+}
+async function linkPlay(q, append) {
+  q = (q ?? $('#lkQ').value).trim(); if (!q) return;
+  const b = append ? $('#lkAdd') : $('#lkPlay'), t = b.textContent;
+  b.disabled = true; b.textContent = append ? 'Aggiungo…' : 'Carico…';
+  try { renderLink(await api('/api/link', {q, append})); $('#lkQ').value = ''; if (!append) gateWarn(); poll(); }
+  catch {} finally { b.disabled = false; b.textContent = t; }
+}
+$('#lkPlay').onclick = () => linkPlay(null, false);
+$('#lkAdd').onclick = () => linkPlay(null, true);
+$('#lkQ').onkeydown = e => { if (e.key === 'Enter') linkPlay(null, false); };
+document.querySelectorAll('[data-lk]').forEach(b => b.onclick = async () => {
+  const a = b.dataset.lk;
+  if (a === 'fade') { b.disabled = true; b.textContent = '🌙 Sfumo…'; }
+  try { renderLink(await api('/api/link/control', {action: a})); }
+  finally { if (a === 'fade') { b.disabled = false; b.textContent = '🌙 Sfuma e pausa'; } }
+});
+
+// ------------------------------------------------------------ Music Assistant
+function renderMa(m) {
+  const L = m.server === false && m.state === 'off' ? ['bad', '○ server non raggiungibile'] :
+            m.state === 'playing' ? ['ok', '● ClubPi suona'] :
+            m.state === 'idle' ? ['ok', '● ClubPi pronto'] :
+            m.server ? ['ok', '● server attivo'] : ['', '…'];
+  $('#maLink').className = 'pill ' + L[0]; $('#maLink').textContent = L[1];
+  $('#maTitle').textContent = m.state === 'playing' ? 'In riproduzione sul lettore ClubPi' :
+                              m.state === 'idle' ? 'In pausa' : 'Lettore ClubPi in attesa';
+  $('#maSub').textContent = m.version ? 'Music Assistant ' + m.version : '';
+  const v = m.volume, r = $('#maVol');
+  r.disabled = m.stream_id == null;
+  if (!dragging('maVol') && v != null) { r.value = v; $('#maVolTxt').textContent = v + '%'; }
+  if (v == null) $('#maVolTxt').textContent = '';
+  const a = $('#maOpen');
+  a.href = m.url || `http://${location.hostname}:8095`;
+}
+
+// ------------------------------------------------------------ mixer (senza l'audio della stanza e Plexamp, che ha il suo cursore)
+function renderMixer(m) {
+  if (!dragging('mxMaster') && m.master != null) { $('#mxMaster').value = m.master; $('#mxMasterTxt').textContent = m.master + '%'; }
+  const box = $('#mxStreams');
+  if ([...box.querySelectorAll('input')].some(i => busy.has(i.id))) return;
+  const list = m.list.filter(s => !['room', 'plexamp', 'copy', 'link', 'ma'].includes(s.kind));
+  const key = JSON.stringify(list.map(s => [s.id, s.sink, s.volume, s.name]));
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.innerHTML = '';
+  list.forEach(st => {
+    const inMix = st.sink === 'clubmix';
+    const d = document.createElement('div'); d.className = 'stream';
+    d.innerHTML = `<div class="label"><span>${esc(st.name)}<span class="badge ${inMix ? 'mix' : ''}">${inMix ? 'nel mix' : esc(st.sink)}</span></span><span>${st.volume}%</span></div>
+      <input type="range" min="0" max="150" value="${st.volume}" id="mx${st.id}">`;
+    const r = d.querySelector('input'), t = d.querySelector('.label span:last-child');
+    r.oninput = () => { busy.add(r.id); t.textContent = r.value + '%'; };
+    r.onchange = async () => { try { await api('/api/mixer', {id: st.id, volume: +r.value}); } finally { busy.delete(r.id); } };
+    if (!inMix) { const b = document.createElement('button'); b.textContent = 'Porta nel mix';
+      b.style.cssText = 'width:100%;margin-top:6px;padding:8px';
+      b.onclick = async () => { await api('/api/mixer', {id: st.id, to_mix: true}); poll(); }; d.appendChild(b); }
+    box.appendChild(d);
+  });
+  if (!list.length) box.innerHTML = '<p class="hint">Le altre sorgenti (clip, AirPlay…) compaiono qui mentre suonano.</p>';
+}
+
+// ------------------------------------------------------------ clip
+let C = {files: [], meta: {}, playing: [], solo: false, master: 100, groups: [], colors: []}, editing = false;
+let gFilter = localStorage.getItem('clubpi_group') || '';
+const label = f => f.replace(/\.[^.]+$/, '').split('/').pop();
+const grp = id => C.groups.find(g => g.id === id);
+async function loadClips() { drawClips(await api('/api/clips')); }
+function padBtn(file) {
+  const m = C.meta[file] || {}, g = grp(m.group);
+  const b = document.createElement('button'); b.dataset.file = file;
+  if (g) { b.classList.add('g'); b.style.setProperty('--gc', g.color); }
+  b.innerHTML = esc(label(file)) + (m.loop ? '<span class="lp">🔁</span>' : '');
+  b.onclick = async () => {
+    const r = await api('/api/samples/play', {file, toggle: true});
+    markPlaying(r.playing); if (!r.stopped) gateWarn();
+  };
+  return b;
+}
+function drawClips(c) {
+  if (c) C = c;
+  if (gFilter && !grp(gFilter) && gFilter !== '_none') gFilter = '';
+  // filtri per gruppo
+  const chips = $('#gChips'); chips.innerHTML = '';
+  const hasNone = C.files.some(f => !grp((C.meta[f] || {}).group));
+  if (C.groups.length) {
+    const mkChip = (id, name, color) => { const b = document.createElement('button'); b.textContent = name;
+      if (color) b.style.setProperty('--gc', color); b.classList.toggle('on', gFilter === id);
+      b.onclick = () => { gFilter = id; localStorage.setItem('clubpi_group', id); drawClips(); }; chips.appendChild(b); };
+    mkChip('', 'Tutte');
+    C.groups.forEach(g => mkChip(g.id, g.name, g.color));
+    if (hasNone) mkChip('_none', 'Senza gruppo');
+  }
+  chips.style.display = C.groups.length && !editing ? '' : 'none';
+  // pad: con "Tutte" divisi per gruppo, altrimenti solo il gruppo scelto
+  const pads = $('#pads'); pads.innerHTML = '';
+  const inG = (f, id) => id === '_none' ? !grp((C.meta[f] || {}).group) : (C.meta[f] || {}).group === id;
+  if (gFilter) C.files.filter(f => inG(f, gFilter)).forEach(f => pads.appendChild(padBtn(f)));
+  else if (C.groups.length) {
+    const sections = [...C.groups.map(g => [g.id, g.name, g.color]), ['_none', 'Senza gruppo', null]];
+    sections.forEach(([id, name, color]) => {
+      const list = C.files.filter(f => inG(f, id)); if (!list.length) return;
+      const h = document.createElement('div'); h.className = 'ghead'; h.textContent = name;
+      if (color) h.style.setProperty('--gc', color); pads.appendChild(h);
+      list.forEach(f => pads.appendChild(padBtn(f)));
+    });
+  } else C.files.forEach(f => pads.appendChild(padBtn(f)));
+  if (!C.files.length) pads.innerHTML = '<p class="hint" style="grid-column:1/-1">Nessuna clip. Tocca "Carica" (mp3, wav, ogg, opus, flac, m4a, aac; massimo 30 MB).</p>';
+  markPlaying(C.playing || []);
+  if (!dragging('sMaster')) { $('#sMaster').value = C.master; $('#sMasterTxt').textContent = C.master + '%'; }
+  if (!dragging('sDuckLv')) { $('#sDuckLv').value = C.duck_level; $('#sDuckLvTxt').textContent = C.duck_level + '%'; }
+  $('#sSolo').textContent = 'Una alla volta: ' + (C.solo ? 'sì' : 'no');
+  $('#sSolo').classList.toggle('on', !!C.solo);
+  $('#sDuck').textContent = '🔉 Musica sotto le clip: ' + (C.duck ? 'sì' : 'no');
+  $('#sDuck').classList.toggle('on', !!C.duck);
+  $('#sDuckLv').disabled = !C.duck;
+  drawEdit();
+}
+function markPlaying(list) {
+  C.playing = list;
+  document.querySelectorAll('#pads button').forEach(b => b.classList.toggle('play', list.includes(b.dataset.file)));
+}
+const mkBtn = (txt, fn, cls, off) => { const b = document.createElement('button'); b.textContent = txt;
+  if (cls) b.className = cls; b.disabled = !!off; b.onclick = fn; return b; };
+function drawEdit() {
+  const ed = $('#sEditList'), ge = $('#gEdit');
+  $('#pads').style.display = editing ? 'none' : '';
+  ed.style.display = ge.style.display = editing ? '' : 'none';
+  $('#sEdit').classList.toggle('on', editing);
+  $('#sEdit').textContent = editing ? '✓ Fine' : '✎ Modifica';
+  if (!editing) return;
+  // --- gruppi
+  ge.innerHTML = '<div class="label" style="margin-top:14px"><span>Gruppi</span></div>';
+  const saveGroups = async gs => drawClips(await api('/api/clips/groups', {groups: gs}));
+  C.groups.forEach((g, i) => {
+    const row = document.createElement('div'); row.className = 'srow';
+    const top = document.createElement('div'); top.className = 'top';
+    const name = document.createElement('span'); name.innerHTML = `<span class="gdot" style="--gc:${g.color}"></span> ${esc(g.name)}`;
+    const gs = () => C.groups.map(x => ({...x}));
+    const move = d => { const l = gs(); [l[i], l[i + d]] = [l[i + d], l[i]]; saveGroups(l); };
+    top.append(name,
+      mkBtn('🎨', () => { const l = gs(); const k = C.colors.indexOf(g.color); l[i].color = C.colors[(k + 1) % C.colors.length]; saveGroups(l); }),
+      mkBtn('▲', () => move(-1), '', i === 0),
+      mkBtn('▼', () => move(1), '', i === C.groups.length - 1),
+      mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[i].name = n.trim(); saveGroups(l); } }),
+      mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
+    row.append(top); ge.appendChild(row);
+  });
+  ge.appendChild(mkBtn('＋ Nuovo gruppo', () => {
+    const n = prompt('Nome del nuovo gruppo (es. Jingle, Effetti, Sigle)'); if (!n || !n.trim()) return;
+    const used = C.groups.map(g => g.color), color = C.colors.find(c => !used.includes(c)) || C.colors[0];
+    saveGroups([...C.groups, {id: 'g' + Date.now().toString(36), name: n.trim(), color}]);
+  }, '', C.groups.length >= 12));
+  ge.lastChild.style.cssText = 'width:100%;margin-top:8px';
+  // --- clip
+  ed.innerHTML = '';
+  C.files.forEach((file, i) => {
+    const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
+    const row = document.createElement('div'); row.className = 'srow';
+    const top = document.createElement('div'); top.className = 'top';
+    const name = document.createElement('span'); name.textContent = label(file); name.title = file;
+    const g = grp(meta.group); if (g) name.style.cssText = `border-left:4px solid ${g.color};padding-left:6px`;
+    const move = async d => { const l = C.files.slice(); [l[i], l[i + d]] = [l[i + d], l[i]];
+      await api('/api/samples/order', {files: l}); loadClips(); };
+    top.append(name,
+      mkBtn('▲', () => move(-1), '', i === 0),
+      mkBtn('▼', () => move(1), '', i === C.files.length - 1),
+      mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
+        if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
+      mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
+        await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
+    const opt = document.createElement('div'); opt.className = 'opt';
+    opt.innerHTML = `<span>Vol</span><input type="range" min="0" max="150" value="${meta.vol}"><b>${meta.vol}%</b>`;
+    const r = opt.querySelector('input'), t = opt.querySelector('b');
+    r.oninput = () => t.textContent = r.value + '%';
+    r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
+    opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
+    const opt2 = document.createElement('div'); opt2.className = 'opt';
+    const sel = document.createElement('select');
+    sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
+    sel.value = meta.group || '';
+    sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
+    opt2.append(sel,
+      mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
+      mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
+    if (!C.groups.length) sel.style.display = 'none';
+    row.append(top, opt2, opt); ed.appendChild(row);
+  });
+  if (!C.files.length) ed.innerHTML = '<p class="hint">Nessuna clip.</p>';
+}
+$('#sEdit').onclick = () => { editing = !editing; drawClips(); };
+$('#sStop').onclick = async () => markPlaying((await api('/api/samples/stop', {})).playing);
+$('#sSolo').onclick = async () => drawClips(await api('/api/clips/settings', {solo: !C.solo}));
+$('#sDuck').onclick = async () => drawClips(await api('/api/clips/settings', {duck: !C.duck}));
+slider($('#sDuckLv'), '#sDuckLvTxt', v => api('/api/clips/settings', {duck_level: v}).then(drawClips));
+
+// ------------------------------------------------------------ uscite di Plexamp
+const OUT_IC = {clubpi: '🎙', device: '🔈', bluetooth: 'ᛒ', dlna: '📻'};
+async function loadOutputs(scan) {
+  try { drawOutputs(await api('/api/outputs' + (scan ? '?scan=1' : ''))); } catch {}
+}
+function drawOutputs(o) {
+  const box = $('#outList'); box.innerHTML = '';
+  o.list.forEach(x => {
+    const b = document.createElement('button'); b.classList.toggle('on', x.on);
+    const sub = [x.kind === 'clubpi' ? 'nella stanza Clubhouse' : x.kind === 'dlna' ? (x.model || 'DLNA') : x.kind === 'bluetooth' ? 'Bluetooth' : 'uscita del Pi', x.status].filter(Boolean).join(' · ');
+    b.innerHTML = `<span class="ic">${OUT_IC[x.kind] || '🔈'}</span><span class="tx">${esc(x.name)}<small>${esc(sub)}</small></span><span class="ck">${x.on ? '✓' : ''}</span>`;
+    b.onclick = async () => {
+      b.disabled = true;
+      try { drawOutputs(await api('/api/outputs', {id: x.id, on: !x.on})); }
+      catch (e) { alert(e.message || e); } finally { b.disabled = false; }
+    };
+    box.appendChild(b);
+  });
+}
+$('#outScan').onclick = async () => {
+  const b = $('#outScan'); b.disabled = true; $('#outScanTxt').textContent = 'cerco…';
+  try { await loadOutputs(true); } finally { b.disabled = false; $('#outScanTxt').textContent = ''; }
+};
+let btShown = false;
+async function loadBt(scan) {
+  const box = $('#btBox');
+  if (scan) box.innerHTML = '<p class="hint">Cerco casse Bluetooth (10 s)… metti la cassa in modalità abbinamento.</p>';
+  try { drawBt((await api('/api/bluetooth' + (scan ? '?scan=1' : ''))).devices); }
+  catch (e) { box.innerHTML = `<p class="hint">${esc(e.message || e)}</p>`; }
+}
+function drawBt(devs) {
+  const box = $('#btBox'); box.innerHTML = '';
+  devs.forEach(d => {
+    const row = document.createElement('div'); row.className = 'srow';
+    const top = document.createElement('div'); top.className = 'top';
+    const name = document.createElement('span');
+    name.innerHTML = `${esc(d.name)} <small>${d.connected ? '· collegata' : d.paired ? '· abbinata' : ''}</small>`;
+    const act = async (action, b) => {
+      b.disabled = true; const t = b.textContent; b.textContent = '…';
+      try { drawBt((await api('/api/bluetooth', {mac: d.mac, action})).devices); loadOutputs(); }
+      catch (e) { alert(e.message || e); b.disabled = false; b.textContent = t; }
+    };
+    top.append(name);
+    if (d.connected) top.append(mkBtn('Scollega', function () { act('disconnect', this); }));
+    else top.append(mkBtn('Collega', function () { act('connect', this); }));
+    if (d.paired) top.append(mkBtn('🗑', function () { if (confirm(`Dimenticare "${d.name}"?`)) act('forget', this); }, 'del'));
+    row.append(top); box.appendChild(row);
+  });
+  const again = mkBtn('🔎 Cerca casse', () => loadBt(true)); again.style.cssText = 'width:100%;margin-top:8px';
+  if (!devs.length) box.insertAdjacentHTML('beforeend', '<p class="hint">Nessuna cassa trovata.</p>');
+  box.appendChild(again);
+}
+$('#btOpen').onclick = () => {
+  btShown = !btShown; $('#btBox').style.display = btShown ? '' : 'none';
+  $('#btOpen').classList.toggle('on', btShown);
+  if (btShown) loadBt(false);
+};
+
+// ------------------------------------------------------------ compressore
+let dspPresets = [];
+async function loadDsp() {
+  try { const d = await api('/api/dsp'); dspPresets = d.presets; renderDsp(d); } catch {}
+}
+function renderDsp(d) {
+  $('#dspCard').style.display = d.available ? '' : 'none';
+  if (!d.available) return;
+  const seg = $('#dspSeg');
+  if (seg.children.length !== dspPresets.length) {
+    seg.innerHTML = '';
+    dspPresets.forEach(p => { const b = document.createElement('button'); b.textContent = p.label; b.dataset.id = p.id;
+      b.onclick = async () => renderDsp(await api('/api/dsp', {preset: p.id})); seg.appendChild(b); });
+  }
+  [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.id === d.preset));
+  const cur = dspPresets.find(p => p.id === d.preset);
+  $('#dspPill').className = 'pill ' + (d.preset === 'off' ? '' : 'ok');
+  $('#dspPill').textContent = cur ? cur.label.toLowerCase() : d.preset;
+  if (cur) $('#dspDesc').textContent = cur.label + ': ' + cur.desc + '. Il misuratore "verso la stanza" mostra il risultato.';
+}
+
+// ------------------------------------------------------------ avviso di Clubhouse
+$('#chAlertOk').onclick = async () => { await api('/api/room/dismiss', {}); $('#chAlert').style.display = 'none'; poll(); };
+
+$('#sUpload').onclick = () => $('#sFile').click();
+$('#sFile').onchange = async () => {
+  const files = [...$('#sFile').files]; $('#sFile').value = '';
+  let ok = 0;
+  for (const [n, f] of files.entries()) {
+    toast(`Caricamento ${n + 1}/${files.length}: ${f.name}`, 60000);
+    try {
+      const r = await fetch('/api/samples/upload?name=' + encodeURIComponent(f.name),
+        {method: 'POST', headers: {'x-token': token, 'content-type': 'application/octet-stream'}, body: f});
+      if (!r.ok) { let d; try { d = (await r.json()).detail } catch { d = r.statusText }
+        toast(`${f.name}: ${d}`); await new Promise(z => setTimeout(z, 2500)); continue; }
+      ok++;
+    } catch (e) { toast(`${f.name}: ${e.message}`); await new Promise(z => setTimeout(z, 2500)); }
+  }
+  await loadClips();
+  if (ok) toast(ok === files.length ? `Caricate ${ok} clip` : `Caricate ${ok} su ${files.length}`);
+};
+
+// ------------------------------------------------------------ stanza
+async function joinRoom(text) {
+  if (!text) return toast('Incolla il link della stanza');
+  const b = $('#roomGo'); b.disabled = true; b.textContent = 'Entro nella stanza…';
+  $('#roomMsg').textContent = 'Apro il link ed entro (fino a 40 secondi con i link di invito).';
+  try {
+    const r = await api('/api/room/join', {url: text});
+    $('#roomMsg').textContent = r.already ? `ClubPi è già in questa stanza${r.title ? ' (' + r.title + ')' : ''}.` : r.in_room
+      ? `Dentro${r.title ? ': ' + r.title : ''} · ${r.on_stage ? 'sul palco, microfono ' + (r.mic === 'live' ? 'aperto' : 'chiuso') : 'in ascolto'}.`
+      : 'Non sono riuscito a entrare' + (r.error ? ` (${r.error})` : '') + ': apri lo schermo remoto per vedere cosa chiede Clubhouse.';
+    if (r.in_room) { $('#roomUrl').value = ''; toast(r.already ? 'Già nella stanza' : 'Entrato nella stanza'); }
+  } catch (e) { $('#roomMsg').textContent = 'Errore: ' + e.message; }
+  finally { b.disabled = false; b.textContent = 'Entra nella stanza'; poll(); }
+}
+$('#roomGo').onclick = () => joinRoom($('#roomUrl').value.trim());
+$('#roomUrl').onkeydown = e => { if (e.key === 'Enter') joinRoom($('#roomUrl').value.trim()); };
+$('#roomPaste').onclick = async () => {
+  try { const t = await navigator.clipboard.readText(); $('#roomUrl').value = t.trim(); if (/clubhouse\.com/i.test(t)) joinRoom(t.trim()); }
+  catch { toast('Il telefono non permette di leggere gli appunti: incolla a mano'); $('#roomUrl').focus(); }
+};
+$('#roomLeave').onclick = async () => {
+  if (!confirm('Far uscire ClubPi dalla stanza?')) return;
+  const b = $('#roomLeave'); b.disabled = true;
+  try { const r = await api('/api/room/leave', {}); $('#roomMsg').textContent = r.in_room ? 'Ancora dentro: usa lo schermo remoto.' : 'Uscito dalla stanza.'; }
+  finally { b.disabled = false; poll(); }
+};
+
+// ------------------------------------------------------------ login nativo
+let countriesLoaded = false;
+function loginShow(s) {
+  const card = $('#loginCard');
+  if (!s || s.step === 'done') { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const code = s.step === 'code';
+  $('#loginPhone').style.display = code ? 'none' : 'block';
+  $('#loginCode').style.display = code ? 'block' : 'none';
+  if (s.step === 'unknown') $('#lgMsg').textContent = 'Pagina non riconosciuta: usa lo schermo remoto.';
+}
+async function loginRefresh() {
+  try {
+    const s = await api('/api/login/state'); loginShow(s);
+    if (s.step === 'phone' && !countriesLoaded) {
+      const list = await api('/api/login/countries');
+      if (list.length) {
+        const sel = $('#lgCountry'); sel.innerHTML = '';
+        list.sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
+          const o = document.createElement('option'); o.value = c.cc; o.textContent = c.name + ' +' + c.dial; sel.appendChild(o); });
+        sel.value = localStorage.getItem('clubpi_cc') || 'it';
+        countriesLoaded = true;
+      }
+    }
+  } catch {}
+}
+async function loginStep(btn, path, body, waitMsg) {
+  btn.disabled = true; $('#lgMsg').textContent = waitMsg;
+  try {
+    const s = await api(path, body); loginShow(s);
+    $('#lgMsg').textContent = s.step === 'done' ? 'Accesso fatto.' : s.step === 'code' ? 'Controlla gli SMS e scrivi il codice.' :
+      'Clubhouse non è andato avanti: controlla lo schermo remoto.';
+  } catch (e) { $('#lgMsg').textContent = 'Errore: ' + e.message; }
+  finally { btn.disabled = false; }
+}
+$('#lgPhoneGo').onclick = () => {
+  const number = $('#lgNumber').value.trim(); if (!number) return toast('Scrivi il numero');
+  localStorage.setItem('clubpi_cc', $('#lgCountry').value);
+  loginStep($('#lgPhoneGo'), '/api/login/phone', {country: $('#lgCountry').value, number}, 'Invio del numero…');
+};
+$('#lgCodeGo').onclick = () => {
+  const code = $('#lgCode').value.trim(); if (!code) return toast('Scrivi il codice');
+  loginStep($('#lgCodeGo'), '/api/login/code', {code}, 'Verifica del codice…').then(() => $('#lgCode').value = '');
+};
+$('#lgBack').onclick = async () => { await api('/api/screen/goto', {url: 'https://www.clubhouse.com/signin'}); setTimeout(loginRefresh, 2000); };
+
+// ------------------------------------------------------------ schermo
+$('#vncGo').onclick = async () => {
+  const v = await api('/api/vnc');
+  const q = new URLSearchParams({autoconnect: '1', resize: 'scale', reconnect: '1', password: v.password});
+  window.open(`https://${location.hostname}:${v.port}/vnc.html?${q}`, '_blank');
+};
+let shotUrl, shotT;
+async function refreshScreen() {
+  try { const r = await api('/api/screen'); const blob = await r.blob();
+    if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = URL.createObjectURL(blob); $('#screen').src = shotUrl; } catch {}
+}
+$('#shotBox').ontoggle = () => { clearInterval(shotT);
+  if ($('#shotBox').open) { refreshScreen(); shotT = setInterval(() => { if (tab() === 'acc' && document.visibilityState === 'visible') refreshScreen(); }, 2000); } };
+const later = () => setTimeout(refreshScreen, 700);
+$('#screen').onclick = async e => { const r = e.target.getBoundingClientRect();
+  await api('/api/screen/click', {x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height}); later(); };
+$('#typeGo').onclick = async () => { await api('/api/screen/type', {text: $('#typeTxt').value}); $('#typeTxt').value = ''; later(); };
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = async () => { await api('/api/screen/type', {key: b.dataset.k}); later(); });
+$('#scrUp').onclick = async () => { await api('/api/screen/scroll', {dy: -400}); later(); };
+$('#scrDown').onclick = async () => { await api('/api/screen/scroll', {dy: 400}); later(); };
+$('#reloadPage').onclick = async () => { await api('/api/screen/reload', {}); toast('Pagina ricaricata'); later(); };
+
+// ------------------------------------------------------------ app installabile
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').style.display = ''; });
+window.addEventListener('appinstalled', () => { $('#installBtn').style.display = 'none'; toast('ClubPi installato: ora compare in "Condividi"'); });
+$('#installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').style.display = 'none'; };
+$('#shareHint').textContent = standalone
+  ? 'Da Clubhouse: Condividi → ClubPi, e l\'account entra da solo nella stanza.'
+  : /iPhone|iPad/.test(navigator.userAgent)
+    ? 'Su iPhone "Condividi → ClubPi" non è possibile: copia il link e usa 📋.'
+    : 'Installa ClubPi (pulsante qui sopra o menu ⋮ del browser → Installa app) per mandargli le stanze con "Condividi".';
+
+// ------------------------------------------------------------ avvio
+poll(); loadClips(); loadDsp(); loadOutputs(); levelsStream();
+setInterval(() => { if (!document.hidden && $('#t-live').classList.contains('on')) loadOutputs(); }, 10000);
+if (startTab) { const b = document.querySelector(`nav button[data-t="${startTab}"]`); if (b) b.click(); }
+// Link condiviso verso ClubPi (entra subito) o pannello aperto con ?room=… (chiede prima).
+if (/clubhouse\.com/i.test(sharedText)) {
+  if (fromShare || confirm('Far entrare ClubPi in questa stanza?\n\n' + sharedText)) {
+    document.querySelector('nav button[data-t=acc]').click(); joinRoom(sharedText);
+  }
+} else if (fromShare && /https?:\/\//i.test(sharedText)) {
+  srcPick = 'link'; localStorage.setItem('clubpi_src', 'link'); showSrc('link');
+  toast('Suono il link condiviso…'); linkPlay(sharedText, false);
+} else if (fromShare && sharedText) {
+  document.querySelector('nav button[data-t=acc]').click();
+  $('#roomMsg').textContent = 'Nel testo condiviso non c\'è un link di Clubhouse: ' + sharedText.slice(0, 120);
+}
+</script>
+</body>
+</html>

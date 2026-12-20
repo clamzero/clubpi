@@ -1,0 +1,27 @@
+{
+  "name": "ClubPi",
+  "short_name": "ClubPi",
+  "description": "Pannello di controllo di ClubPi (Clubhouse da remoto)",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
+  "lang": "it",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "GET",
+    "params": {"title": "title", "text": "text", "url": "url"}
+  },
+  "shortcuts": [
+    {"name": "Clip", "url": "/?tab=clip", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Account e stanza", "url": "/?tab=acc", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

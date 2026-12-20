@@ -1,0 +1,9 @@
+.git
+.github
+.env
+**/__pycache__
+**/*.bak*
+**/*.v[0-9]*
+modules/*/compose.yaml
+host
+*.md

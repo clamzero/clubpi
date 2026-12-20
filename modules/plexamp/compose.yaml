@@ -1,0 +1,32 @@
+# Modulo "plexamp": Plexamp headless, controllato dall'app Plexamp sul telefono.
+# Suona sul sink comune "clubmusic"; ClubPi lo porta alle uscite scelte.
+# Primo collegamento all'account Plex: vedi README (sezione Plexamp).
+name: plexamp
+services:
+  plexamp:
+    image: ${CLUBPI_IMAGE_PREFIX:-}plexamp:${CLUBPI_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: modules/plexamp/Dockerfile
+    container_name: plexamp
+    restart: unless-stopped
+    network_mode: host          # Plex lo trova in rete; API su :32500
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      XDG_RUNTIME_DIR: /run/user/${PUID:-1000}
+      PULSE_SERVER: unix:/run/user/${PUID:-1000}/pulse/native
+      PLEXAMP_VERSION: ${PLEXAMP_VERSION:-4.13.2}
+    volumes:
+      - plexamp_app:/home/pi/plexamp                    # programma (scaricato al primo avvio)
+      - plexamp_data:/home/pi/.local/share/Plexamp      # collegamento all'account e impostazioni
+      - type: bind
+        source: /run/user
+        target: /run/user
+        bind:
+          propagation: rslave
+volumes:
+  plexamp_app:
+    name: plexamp_app
+  plexamp_data:
+    name: plexamp_data
