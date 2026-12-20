@@ -105,6 +105,7 @@ Il pallino verde indica quella che suona, e quando ne parte una il pannello most
 - **Music Assistant**:
   - si usa dall'app o dall'interfaccia di Music Assistant (`http://<computer>:8095`);
   - al primo avvio crei l'utente e aggiungi i servizi musicali che vuoi (YouTube Music, Spotify, Tidal, Plex, radio…);
+  - una volta sola, in **Impostazioni → Fornitori → Aggiungi**, aggiungi il fornitore di lettori **Squeezelite**: è il protocollo del lettore ClubPi, che compare subito dopo;
   - scegli il lettore **ClubPi** per far suonare la musica in ClubPi;
   - nelle impostazioni del lettore ClubPi puoi attivare **Spotify Connect** (ClubPi compare nell'app Spotify) e **AirPlay** (ClubPi compare su iPhone e Mac);
   - app per telefono: l'app ufficiale *Music Assistant* (Android in test pubblico su Google Play, iOS sull'App Store). Con l'opzione che fa usare i tasti del volume per il lettore scelto, i tasti del telefono regolano ClubPi;

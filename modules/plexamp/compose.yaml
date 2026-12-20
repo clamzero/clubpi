@@ -1,6 +1,6 @@
 # Modulo "plexamp": Plexamp headless, controllato dall'app Plexamp sul telefono.
 # Suona sul sink comune "clubmusic"; ClubPi lo porta alle uscite scelte.
-# Primo collegamento all'account Plex: vedi README (sezione Plexamp).
+# Primo collegamento all'account Plex: ./clubpi.sh plexamp-claim
 name: plexamp
 services:
   plexamp:
