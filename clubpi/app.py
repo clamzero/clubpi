@@ -2184,6 +2184,20 @@ def free_name(name: str) -> str:
     return cand
 
 
+def same_clip(name: str, size: int) -> str | None:
+    """Una clip già presente con lo stesso titolo (anche come "titolo (2)") e la stessa dimensione."""
+    stem, ext = os.path.splitext(name)
+    pat = re.compile(re.escape(stem.lower()) + r"( \(\d+\))?" + re.escape(ext.lower()))
+    for f in CFG["samples_dir"].iterdir():
+        if f.is_file() and pat.fullmatch(f.name.lower()):
+            try:
+                if f.stat().st_size == size:
+                    return f.name
+            except OSError:
+                pass
+    return None
+
+
 @app.get("/api/samples", dependencies=[api])
 async def samples():
     return samples_ordered()
@@ -2191,8 +2205,16 @@ async def samples():
 
 @app.post("/api/samples/upload", dependencies=[api])
 async def sample_upload(request: Request, name: str):
-    """Corpo della richiesta = il file audio; ?name=nome.mp3"""
-    target = CFG["samples_dir"] / free_name(clean_sample_name(name))
+    """Corpo della richiesta = il file audio; ?name=nome.mp3
+    Rifiuta (409) un file con lo stesso titolo e la stessa dimensione di una clip già presente."""
+    clean = clean_sample_name(name)
+    try:
+        declared = int(request.headers.get("content-length", ""))
+    except ValueError:
+        declared = None
+    if declared and (dup := same_clip(clean, declared)):
+        raise HTTPException(409, f"già presente come \"{os.path.splitext(dup)[0]}\"")
+    target = CFG["samples_dir"] / free_name(clean)
     tmp = target.with_name(f".{target.name}.part")  # estensione non audio: non compare tra i pulsanti
     size = 0
     try:
@@ -2204,6 +2226,8 @@ async def sample_upload(request: Request, name: str):
                 fh.write(chunk)
         if size == 0:
             raise HTTPException(400, "file vuoto")
+        if dup := same_clip(clean, size):
+            raise HTTPException(409, f"già presente come \"{os.path.splitext(dup)[0]}\"")
         tmp.replace(target)
     finally:
         tmp.unlink(missing_ok=True)

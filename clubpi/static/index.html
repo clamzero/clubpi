@@ -74,7 +74,7 @@
   .ghead .gn { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ghead small { font-weight:600; opacity:.8; }
   .ghead.closed { opacity:.75; }
-  .pads button.ghead { min-height:0; border-radius:0; font-size:12px; padding:6px 2px; word-break:normal; }
+  .pads button.ghead { min-height:0; border-radius:0; font-size:12px; padding:6px 2px; word-break:normal; border-bottom:0; }
   .pads .ghead:first-child { margin-top:0; }
   .foldbar { display:flex; justify-content:flex-end; margin-bottom:6px; }
   .foldbar button { padding:6px 10px; font-size:13px; }
@@ -84,7 +84,6 @@
   .gtools { display:flex; gap:6px; justify-content:flex-end; margin:0 0 6px; }
   .gtools button { padding:6px 11px; font-size:14px; }
   .gtools .del { color:var(--red); }
-  .crow { border-left:5px solid var(--gc, transparent); padding-left:8px; margin-left:-4px; border-radius:6px 0 0 6px; }
   .gbox .hint { margin:6px 0; }
   .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
   .chips button { flex:0 0 auto; padding:7px 12px; font-size:14px; border-radius:20px; }
@@ -805,7 +804,7 @@ function clipRow(file, i, list, color) {
   const star = mkBtn(fav ? '⭐' : '☆', async () => drawClips(await api('/api/clips/meta', {file, fav: !fav})), fav ? 'on' : '');
   star.title = fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti';
   const name = document.createElement('span'); name.textContent = label(file); name.title = file;
-  top.append(star, name,
+  top.append(name, star,
     mkBtn('▲', () => moveIn(list, i, -1), '', i === 0),
     mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
   if (list.isFav) { row.append(top); return row; }   // nei Preferiti solo ordine e stella
@@ -875,7 +874,7 @@ function drawEdit() {
     box.appendChild(head);
     if (!closed) {
       const list = s.files.slice(); list.isFav = s.id === '_fav';
-      list.forEach((file, i) => box.appendChild(clipRow(file, i, list, clipColor(file, s))));
+      list.forEach((file, i) => box.appendChild(clipRow(file, i, list)));
       if (!list.length) box.insertAdjacentHTML('beforeend', `<p class="hint">${list.isFav
         ? 'Nessun preferito: tocca ☆ su una clip.' : 'Gruppo vuoto: scegli questo gruppo dal menu di una clip.'}</p>`);
     }
@@ -985,19 +984,21 @@ $('#chAlertOk').onclick = async () => { await api('/api/room/dismiss', {}); $('#
 $('#sUpload').onclick = () => $('#sFile').click();
 $('#sFile').onchange = async () => {
   const files = [...$('#sFile').files]; $('#sFile').value = '';
-  let ok = 0;
+  let ok = 0, dup = 0;
   for (const [n, f] of files.entries()) {
     toast(`Caricamento ${n + 1}/${files.length}: ${f.name}`, 60000);
     try {
       const r = await fetch('/api/samples/upload?name=' + encodeURIComponent(f.name),
         {method: 'POST', headers: {'x-token': token, 'content-type': 'application/octet-stream'}, body: f});
+      if (r.status === 409) { dup++; toast(`${f.name}: ${(await r.json()).detail}`); await new Promise(z => setTimeout(z, 2000)); continue; }
       if (!r.ok) { let d; try { d = (await r.json()).detail } catch { d = r.statusText }
         toast(`${f.name}: ${d}`); await new Promise(z => setTimeout(z, 2500)); continue; }
       ok++;
     } catch (e) { toast(`${f.name}: ${e.message}`); await new Promise(z => setTimeout(z, 2500)); }
   }
   await loadClips();
-  if (ok) toast(ok === files.length ? `Caricate ${ok} clip` : `Caricate ${ok} su ${files.length}`);
+  if (ok) toast((ok === files.length ? `Caricate ${ok} clip` : `Caricate ${ok} su ${files.length}`) + (dup ? ` · ${dup} già presenti` : ''));
+  else if (dup) toast(dup === 1 ? 'Clip già presente: non caricata' : `${dup} clip già presenti: non caricate`);
 };
 
 // ------------------------------------------------------------ stanza
