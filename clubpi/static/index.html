@@ -80,10 +80,10 @@
   .foldbar button { padding:6px 10px; font-size:13px; }
   .gbox { border:1px solid var(--line); border-left:5px solid var(--gc, var(--line)); border-radius:12px;
           padding:4px 10px 6px; margin:0 0 12px; background:#ffffff06; }
-  .gbhead { display:flex; align-items:center; gap:6px; }
-  .gbhead .ghead { flex:1; margin:0; border-bottom:0; font-size:13px; color:inherit; min-width:0; }
-  .gbhead > button:not(.ghead) { flex:0 0 auto; padding:7px 9px; font-size:14px; }
-  .gbhead .del { color:var(--red); }
+  .gbhead .ghead { width:100%; margin:0; border-bottom:0; font-size:14px; color:inherit; }
+  .gtools { display:flex; gap:6px; justify-content:flex-end; margin:0 0 6px; }
+  .gtools button { padding:6px 11px; font-size:14px; }
+  .gtools .del { color:var(--red); }
   .crow { border-left:5px solid var(--gc, transparent); padding-left:8px; margin-left:-4px; border-radius:6px 0 0 6px; }
   .gbox .hint { margin:6px 0; }
   .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
@@ -856,13 +856,14 @@ function drawEdit() {
     const head = document.createElement('div'); head.className = 'gbhead';
     const closed = sectionHead(s, head, 'edit');
     const gi = C.groups.findIndex(g => g.id === s.id);
+    const tools = document.createElement('div'); tools.className = 'gtools';
     if (s.id === '_fav') {
-      head.append(mkBtn('🎨', async () => { const c = await pickColor('Colore dei Preferiti', C.fav_color);
+      tools.append(mkBtn('🎨', async () => { const c = await pickColor('Colore dei Preferiti', C.fav_color);
         if (c) drawClips(await api('/api/clips/settings', {fav_color: c})); }));
     } else if (gi >= 0) {
       const g = C.groups[gi];
       const move = d => { const l = gs(); [l[gi], l[gi + d]] = [l[gi + d], l[gi]]; saveGroups(l); };
-      head.append(
+      tools.append(
         mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color);
           if (c) { const l = gs(); l[gi].color = c; saveGroups(l); } }),
         mkBtn('▲', () => move(-1), '', gi === 0),
@@ -870,6 +871,7 @@ function drawEdit() {
         mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[gi].name = n.trim(); saveGroups(l); } }),
         mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
     }
+    if (tools.children.length) head.appendChild(tools);
     box.appendChild(head);
     if (!closed) {
       const list = s.files.slice(); list.isFav = s.id === '_fav';
