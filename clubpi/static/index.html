@@ -1016,7 +1016,7 @@ async function vncUrl() {
   const q = new URLSearchParams({autoconnect: '1', resize: 'scale', reconnect: '1', reconnect_delay: '1500',
                                  password: vncInfo.password, show_dot: '1'});
   // noVNC dal pannello stesso (stessa origine e stesso token); se manca, la porta a parte.
-  if (vncInfo.embedded) { q.set('path', 'vncws?token=' + encodeURIComponent(token)); return `/novnc/vnc.html?${q}`; }
+  if (vncInfo.embedded) { q.set('path', '../vncws?token=' + encodeURIComponent(token)); return `/novnc/vnc.html?${q}`; }
   return `https://${location.hostname}:${vncInfo.port}/vnc.html?${q}`;
 }
 $('#vncGo').onclick = async () => window.open(await vncUrl(), '_blank');

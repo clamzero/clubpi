@@ -200,9 +200,11 @@ class Browser:
             executable_path=CFG["chromium"],
             headless=False,
             env=env,
-            viewport={"width": CFG["viewport_w"], "height": CFG["viewport_h"]},
-            # --kiosk: finestra a tutto schermo senza barre, così lo schermo
-            # virtuale (Xvfb, grande quanto il viewport) mostra solo la pagina in noVNC.
+            # La pagina prende la misura della finestra (niente viewport fisso): se una
+            # barra di Chromium restasse visibile, la pagina si adatta invece di uscire
+            # dallo schermo (era il motivo dello schermo "tagliato" in basso).
+            no_viewport=True,
+            # --kiosk da solo non basta più: la finestra va anche a schermo intero (sotto).
             args=["--use-fake-ui-for-media-stream",
                   "--autoplay-policy=no-user-gesture-required",
                   "--disable-dev-shm-usage", "--no-first-run",
@@ -213,8 +215,21 @@ class Browser:
         await self.ctx.grant_permissions(["microphone"], origin="https://www.clubhouse.com")
         await self.ctx.add_init_script(GUM_PATCH)
         self.page = self.ctx.pages[0] if self.ctx.pages else await self.ctx.new_page()
+        await self.fullscreen()
         if self.page.url in ("about:blank", ""):
             await self.page.goto(CFG["start_url"])
+
+    async def fullscreen(self):
+        """Finestra a schermo intero (niente schede e barra degli indirizzi): lo schermo
+        virtuale mostra solo la pagina, intera."""
+        try:
+            cdp = await self.ctx.new_cdp_session(self.page)
+            w = await cdp.send("Browser.getWindowForTarget")
+            await cdp.send("Browser.setWindowBounds",
+                           {"windowId": w["windowId"], "bounds": {"windowState": "fullscreen"}})
+            await cdp.detach()
+        except Exception as e:
+            print(f"ClubPi: schermo intero non riuscito ({e})", flush=True)
 
     async def stop(self):
         if self.ctx:
@@ -225,6 +240,7 @@ class Browser:
     async def ensure_page(self):
         if self.page is None or self.page.is_closed():
             self.page = self.ctx.pages[-1] if self.ctx.pages else await self.ctx.new_page()
+            await self.fullscreen()
         return self.page
 
 
