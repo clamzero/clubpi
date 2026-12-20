@@ -36,6 +36,7 @@ CFG = {
     "chromium": os.environ.get("CLUBPI_CHROMIUM", shutil.which("chromium") or "/usr/bin/chromium"),
     "viewport_w": int(os.environ.get("CLUBPI_VIEWPORT_W", "500")),
     "viewport_h": int(os.environ.get("CLUBPI_VIEWPORT_H", "900")),
+    "eco": os.environ.get("CLUBPI_ECO", "1") != "0",
     "plexamp": os.environ.get("CLUBPI_PLEXAMP_URL", "http://127.0.0.1:32500"),
     "state_file": Path(os.environ.get("CLUBPI_STATE", HOME / ".config/clubpi/state.json")),
     # Dopo un riavvio rientra nell'ultima stanza (se lasciata da meno di N ore).
@@ -80,6 +81,36 @@ GUM_PATCH = """
     window.RTCPeerConnection = P;
   }
 })();
+"""
+
+# Risparmio CPU: Clubhouse tiene animazioni CSS infinite che fanno ricalcolare stili e
+# impaginazione a ogni fotogramma (circa 1 core del Pi sempre occupato). Le animazioni
+# diventano un solo passaggio istantaneo e le transizioni durano 1 ms: gli eventi di fine
+# animazione arrivano comunque, quindi finestre e menu continuano a funzionare.
+ECO_CSS = ("*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;"
+           "animation-iteration-count:1!important;transition-duration:1ms!important;"
+           "transition-delay:0s!important;scroll-behavior:auto!important}")
+ECO_JS = """
+(() => {
+  if (window.__clubpi_eco_off) return;
+  const add = () => {
+    if (document.getElementById('__clubpi_eco')) return;
+    const st = document.createElement('style'); st.id = '__clubpi_eco';
+    st.textContent = %s;
+    (document.head || document.documentElement).appendChild(st);
+  };
+  if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add);
+  document.addEventListener('DOMContentLoaded', add);
+})();
+""" % json.dumps(ECO_CSS)
+
+ANIM_JS = """
+() => (document.getAnimations ? document.getAnimations() : []).filter(a => a.playState === 'running').slice(0, 30).map(a => {
+  const t = a.effect && a.effect.target, e = t && (t.nodeType === 1 ? t : t.parentElement);
+  return {name: a.animationName || a.transitionProperty || a.constructor.name,
+          el: e ? (e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\\s+/).slice(0, 3).join('.') : '')) : null,
+          iter: a.effect && a.effect.getTiming ? a.effect.getTiming().iterations : null};
+})
 """
 
 AUDIO_STATS_JS = """
@@ -204,6 +235,7 @@ class Browser:
             # barra di Chromium restasse visibile, la pagina si adatta invece di uscire
             # dallo schermo (era il motivo dello schermo "tagliato" in basso).
             no_viewport=True,
+            reduced_motion="reduce" if CFG["eco"] else "no-preference",
             # --kiosk da solo non basta più: la finestra va anche a schermo intero (sotto).
             args=["--use-fake-ui-for-media-stream",
                   "--autoplay-policy=no-user-gesture-required",
@@ -214,6 +246,8 @@ class Browser:
         )
         await self.ctx.grant_permissions(["microphone"], origin="https://www.clubhouse.com")
         await self.ctx.add_init_script(GUM_PATCH)
+        if CFG["eco"]:
+            await self.ctx.add_init_script(ECO_JS)
         self.page = self.ctx.pages[0] if self.ctx.pages else await self.ctx.new_page()
         await self.fullscreen()
         if self.page.url in ("about:blank", ""):
@@ -2663,12 +2697,20 @@ async def debug_cpu(sec: float = 5):
         k = f'{cf["functionName"] or "(anonima)"} {cf["url"].split("/")[-1][:40]}:{cf["lineNumber"]}'
         agg[k] = agg.get(k, 0) + us
     total = sum(agg.values()) or 1
+    anims = []
+    for fr in page.frames:
+        try:
+            for a in await fr.evaluate(ANIM_JS):
+                anims.append({**a, "frame": fr.url[:80]})
+        except Exception:
+            pass
     keys = ["TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration",
             "LayoutCount", "RecalcStyleCount", "Frames", "JSHeapUsedSize", "Nodes", "JSEventListeners"]
     return {"secondi": sec,
             "delta": {k: round(m1.get(k, 0) - m0.get(k, 0), 3) for k in keys},
             "ora": {k: m1.get(k) for k in ("JSHeapUsedSize", "Nodes", "JSEventListeners", "Documents", "Frames")},
-            "top": [(k, round(v / total * 100, 1)) for k, v in sorted(agg.items(), key=lambda x: -x[1])[:20]]}
+            "animazioni": anims[:40], "eco": CFG["eco"],
+            "top": [(k, round(v / total * 100, 1)) for k, v in sorted(agg.items(), key=lambda x: -x[1])[:8]]}
 
 
 @app.get("/api/debug/page", dependencies=[api])
