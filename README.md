@@ -30,7 +30,7 @@ da un pannello sul telefono.
 | **clubpi** (`modules/clubpi`) | container | Chromium con Clubhouse, pannello, noVNC, lettore da link, uscite della musica |
 | **plexamp** (`modules/plexamp`) | container, facoltativo | Plexamp headless (serve un account Plex con Plex Pass) |
 | **music-assistant** (`modules/music-assistant`) | container, facoltativo | il server Music Assistant (immagine ufficiale). Non serve se lo hai già, per esempio in Home Assistant |
-| **ma-player** (`modules/ma-player`) | container, facoltativo | il lettore "ClubPi" che Music Assistant usa per suonare in ClubPi (Squeezelite) |
+| **ma-player** (`modules/ma-player`) | container, facoltativo | il lettore "ClubPi" che Music Assistant usa per suonare in ClubPi (client Sendspin, il protocollo nativo di Music Assistant) |
 
 L'audio di base resta fuori da Docker perché Bluetooth, uscite audio e sessione
 utente funzionano meglio così. I container lo usano tramite `/run/user/<uid>`.
@@ -105,7 +105,6 @@ Il pallino verde indica quella che suona, e quando ne parte una il pannello most
 - **Music Assistant**:
   - si usa dall'app o dall'interfaccia di Music Assistant (`http://<computer>:8095`);
   - al primo avvio crei l'utente e aggiungi i servizi musicali che vuoi (YouTube Music, Spotify, Tidal, Plex, radio…);
-  - una volta sola, in **Impostazioni → Fornitori → Aggiungi**, aggiungi il fornitore di lettori **Squeezelite**: è il protocollo del lettore ClubPi, che compare subito dopo;
   - scegli il lettore **ClubPi** per far suonare la musica in ClubPi;
   - nelle impostazioni del lettore ClubPi puoi attivare **Spotify Connect** (ClubPi compare nell'app Spotify) e **AirPlay** (ClubPi compare su iPhone e Mac);
   - app per telefono: l'app ufficiale *Music Assistant* (Android in test pubblico su Google Play, iOS sull'App Store). Con l'opzione che fa usare i tasti del volume per il lettore scelto, i tasti del telefono regolano ClubPi;

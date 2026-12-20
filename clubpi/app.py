@@ -942,7 +942,7 @@ async def link_control(body: dict):
 
 
 # ---------------------------------------------------------------- Music Assistant
-# Il lettore "ClubPi" (modulo ma-player, Squeezelite) suona sul sink della musica.
+# Il lettore "ClubPi" (modulo ma-player, Sendspin) suona sul sink della musica.
 # ClubPi sa se sta suonando dal suo flusso audio; la musica si sceglie dall'app o
 # dall'interfaccia di Music Assistant.
 _ma_info: dict = {"at": 0.0, "ok": None, "version": None}
@@ -960,12 +960,25 @@ def ma_probe() -> None:
         _ma_info.update(ok=False, version=None)
 
 
+MA_STATE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "clubpi-ma-player"
+
+
+def ma_player_state() -> str | None:
+    """Stato scritto dal lettore ClubPi (modulo ma-player): playing, stopped o None se non c'è."""
+    try:
+        return MA_STATE.read_text().strip() or None
+    except OSError:
+        return None
+
+
 def ma_summary(streams: dict) -> dict:
     st = next((s for s in streams["list"] if s["kind"] == "ma"), None)
+    ps = ma_player_state()
+    playing = ps == "playing" if ps else bool(st and not st["corked"])
     return {
         "server": _ma_info["ok"], "version": _ma_info["version"],
         "url": MA["public"] or None, "player": MA["player"],
-        "state": "playing" if st and not st["corked"] else "idle" if st else "off",
+        "state": "playing" if playing else "idle" if (st or ps) else "off",
         "stream_id": st["id"] if st else None,
         "volume": st["volume"] if st else None,
     }
@@ -1016,14 +1029,16 @@ async def sources_loop():
             # un flusso di Music Assistant silenziato da noi: torna normale quando si ferma
             for sid in list(_ma_muted):
                 s = ma_ids.get(sid)
-                if s is None or s["corked"]:
+                if s is None or s["corked"] or ma_player_state() == "stopped":
                     if s is not None:
                         await asyncio.to_thread(pactl, "set-sink-input-mute", str(sid), "0")
                     _ma_muted.discard(sid)
             now = {
                 "plexamp": bool(px and px.get("state") == "playing"),
                 "link": lk.get("state") == "playing",
-                "ma": any(not s["corked"] and sid not in _ma_muted for sid, s in ma_ids.items()),
+                "ma": (ma_player_state() == "playing" if ma_player_state() else
+                       any(not s["corked"] for s in ma_ids.values()))
+                      and not any(sid in _ma_muted for sid in ma_ids),
             }
             started = [k for k, on in now.items() if on and not _playing.get(k)]
             _playing.update(now)
@@ -1066,10 +1081,11 @@ def stream_kind(props: dict) -> str:
         return "copy"      # copia della musica verso un'uscita (loopback da clubmusic)
     if app_name == "ClubPi Link":
         return "link"
-    if "squeezelite" in (app_name + binary).lower():
-        return "ma"        # lettore "ClubPi" di Music Assistant
+    low = (app_name + " " + binary).lower()
+    if "squeezelite" in low or "sendspin" in low or "python" in low:
+        return "ma"        # lettore "ClubPi" di Music Assistant (Sendspin, via pipewire-alsa)
     if app_name.startswith("PipeWire ALSA") or binary == "node":
-        return "plexamp"   # nel kit solo Plexamp suona via ALSA (pipewire-alsa)
+        return "plexamp"   # Plexamp (Node.js) suona via ALSA (pipewire-alsa)
     if app_name == "ClubPi Clip":
         return "clip"
     if app_name == "ClubPi Musica":

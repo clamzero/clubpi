@@ -1,4 +1,4 @@
-# Modulo "ma-player": il lettore "ClubPi" per Music Assistant (Squeezelite).
+# Modulo "ma-player": il lettore "ClubPi" per Music Assistant (Sendspin).
 # Music Assistant lo trova da solo in rete e lo mostra come lettore "ClubPi":
 # quello che ci fai suonare arriva sul sink comune "clubmusic" e da lì alle uscite
 # scelte nel pannello (diretta, Bluetooth, DLNA, ...).
@@ -11,17 +11,20 @@ services:
       dockerfile: modules/ma-player/Dockerfile
     container_name: clubpi-ma-player
     restart: unless-stopped
-    network_mode: host          # Music Assistant lo scopre in rete (porta 3483)
+    network_mode: host          # Music Assistant lo scopre in rete (mDNS, porta 8928)
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       TZ: ${TZ:-Europe/Rome}
       XDG_RUNTIME_DIR: /run/user/${PUID:-1000}
       PULSE_SERVER: unix:/run/user/${PUID:-1000}/pulse/native
       PLAYER_NAME: ${MA_PLAYER_NAME:-ClubPi}
-      MA_SERVER: ${MA_SERVER:-}            # vuoto = lo cerca in rete; altrimenti IP del server
     volumes:
+      - ma_player_data:/data                    # identità del lettore (resta uguale tra i riavvii)
       - type: bind
         source: /run/user
         target: /run/user
         bind:
           propagation: rslave
+volumes:
+  ma_player_data:
+    name: ma_player_data
