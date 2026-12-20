@@ -2198,6 +2198,49 @@ def same_clip(name: str, size: int) -> str | None:
     return None
 
 
+@app.get("/api/samples/file", dependencies=[api])
+async def sample_file(file: str):
+    """Il file di una clip, per il preascolto sul dispositivo che ha aperto il pannello."""
+    p = safe_child(CFG["samples_dir"], file)
+    if not p.is_file():
+        raise HTTPException(404, "clip non trovata")
+    return FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+
+_listeners = [0]
+
+
+@app.get("/api/listen", dependencies=[api])
+async def listen():
+    """Ascolto di prova: lo stesso audio che va nella stanza (sorgente "clubmic", dopo il
+    compressore) in MP3, da suonare nel pannello. Ritardo tipico 1-3 secondi."""
+    if _listeners[0] >= 4:
+        raise HTTPException(429, "troppi ascolti aperti")
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer",
+        "-f", "pulse", "-fragment_size", "2048", "-i", MIC_SOURCE,
+        "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "160k",
+        "-flush_packets", "1", "-f", "mp3", "-",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    _listeners[0] += 1
+
+    async def gen():
+        try:
+            while True:
+                chunk = await proc.stdout.read(4096)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            _listeners[0] -= 1
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+
+    return StreamingResponse(gen(), media_type="audio/mpeg",
+                             headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"})
+
+
 @app.get("/api/samples", dependencies=[api])
 async def samples():
     return samples_ordered()

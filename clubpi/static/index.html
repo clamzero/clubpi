@@ -187,6 +187,8 @@
     <div class="meter"><div id="lvOut"></div></div>
     <div class="label"><span>Livello in uscita</span><span id="micVolTxt"></span></div>
     <input id="micVol" type="range" min="0" max="150">
+    <button class="listenBtn" style="width:100%;margin-top:12px">🎧 Ascolta qui l'uscita</button>
+    <p class="hint listenHint" style="display:none">Senti quello che arriva alla stanza, con 1-3 secondi di ritardo. Se sei anche tu nella stanza usa le cuffie.</p>
   </div>
 
   <div class="card">
@@ -286,6 +288,7 @@
   </div>
   <div class="card">
     <button id="sStop" class="big" style="font-size:16px">⏹ Ferma tutte le clip</button>
+    <button class="listenBtn" style="width:100%;margin-top:8px">🎧 Ascolta qui l'uscita</button>
     <div class="label"><span>Volume di tutte le clip</span><span id="sMasterTxt"></span></div>
     <input id="sMaster" type="range" min="0" max="150">
     <div class="row" style="margin-top:10px">
@@ -827,10 +830,27 @@ function clipRow(file, i, list, color) {
   const r = opt.querySelector('input'), t = opt.querySelector('b');
   r.oninput = () => t.textContent = r.value + '%';
   r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
-  opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
+  const pv = mkBtn('🎧', () => preview(file, meta.vol), previewing === file ? 'on' : '');
+  pv.title = 'Preascolto solo qui (la stanza non sente)'; pv.dataset.pv = file;
+  const pl = mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; });
+  pl.title = 'Suona nella stanza';
+  opt.append(pv, pl);
   row.append(top, opt2, opt);
   return row;
 }
+// ---- preascolto di una clip solo sul dispositivo (la stanza non sente nulla)
+const pvAudio = new Audio(); let previewing = null;
+const pvMark = () => document.querySelectorAll('[data-pv]').forEach(b => b.classList.toggle('on', b.dataset.pv === previewing));
+function preview(file, vol) {
+  pvAudio.pause();
+  if (previewing === file) { previewing = null; return pvMark(); }
+  previewing = file;
+  pvAudio.src = '/api/samples/file?file=' + encodeURIComponent(file) + '&token=' + encodeURIComponent(token);
+  pvAudio.volume = Math.min(1, (vol ?? 100) / 100 * (C.master ?? 100) / 100);
+  pvAudio.play().catch(e => { toast('Preascolto non riuscito: ' + e.message); previewing = null; pvMark(); });
+  pvMark();
+}
+pvAudio.onended = () => { previewing = null; pvMark(); };
 function drawEdit() {
   const ed = $('#sEditList'), ge = $('#gEdit');
   $('#pads').style.display = editing ? 'none' : '';
@@ -898,6 +918,25 @@ $('#sStop').onclick = async () => markPlaying((await api('/api/samples/stop', {}
 $('#sSolo').onclick = async () => drawClips(await api('/api/clips/settings', {solo: !C.solo}));
 $('#sDuck').onclick = async () => drawClips(await api('/api/clips/settings', {duck: !C.duck}));
 slider($('#sDuckLv'), '#sDuckLvTxt', v => api('/api/clips/settings', {duck_level: v}).then(drawClips));
+
+// ------------------------------------------------------------ ascolto di prova dell'uscita
+const mon = new Audio(); mon.preload = 'none'; let monOn = false;
+function monDraw() {
+  document.querySelectorAll('.listenBtn').forEach(b => { b.classList.toggle('on', monOn);
+    b.textContent = monOn ? '🎧 In ascolto · tocca per smettere' : "🎧 Ascolta qui l'uscita"; });
+  document.querySelectorAll('.listenHint').forEach(h => h.style.display = monOn ? '' : 'none');
+}
+function monStop() { monOn = false; mon.pause(); mon.removeAttribute('src'); mon.load(); monDraw(); }
+function monStart() {
+  monOn = true; monDraw();
+  mon.src = '/api/listen?token=' + encodeURIComponent(token) + '&t=' + Date.now();
+  mon.play().catch(e => { toast('Ascolto non riuscito: ' + e.message); monStop(); });
+}
+// Se il buffer cresce troppo (il telefono si è addormentato, la rete ha avuto un buco) salta avanti.
+mon.ontimeupdate = () => { const b = mon.buffered; if (monOn && b.length && b.end(b.length - 1) - mon.currentTime > 4) mon.currentTime = b.end(b.length - 1) - 0.5; };
+mon.onerror = () => { if (monOn) { toast("Ascolto interrotto"); monStop(); } };
+mon.onended = () => { if (monOn) monStart(); };
+document.querySelectorAll('.listenBtn').forEach(b => b.onclick = () => monOn ? monStop() : monStart());
 
 // ------------------------------------------------------------ uscite di Plexamp
 const OUT_IC = {clubpi: '🎙', device: '🔈', bluetooth: 'ᛒ', dlna: '📻'};
