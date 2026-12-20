@@ -2636,6 +2636,41 @@ async def debug_audio():
     return {"before": a, "after_1s": b}
 
 
+@app.get("/api/debug/cpu", dependencies=[api])
+async def debug_cpu(sec: float = 5):
+    """Dove passa il tempo la pagina di Clubhouse: profilo JavaScript di qualche secondo
+    (funzioni con più tempo proprio) e metriche di Chromium (script, layout, stili, frame)."""
+    page = await browser.ensure_page()
+    cdp = await browser.ctx.new_cdp_session(page)
+    try:
+        await cdp.send("Performance.enable")
+        m0 = {m["name"]: m["value"] for m in (await cdp.send("Performance.getMetrics"))["metrics"]}
+        await cdp.send("Profiler.enable")
+        await cdp.send("Profiler.setSamplingInterval", {"interval": 1000})
+        await cdp.send("Profiler.start")
+        await asyncio.sleep(max(1.0, min(sec, 20)))
+        prof = (await cdp.send("Profiler.stop"))["profile"]
+        m1 = {m["name"]: m["value"] for m in (await cdp.send("Performance.getMetrics"))["metrics"]}
+    finally:
+        await cdp.detach()
+    nodes = {n["id"]: n for n in prof["nodes"]}
+    dt = {}
+    for nid, d in zip(prof.get("samples", []), prof.get("timeDeltas", [])):
+        dt[nid] = dt.get(nid, 0) + d
+    agg = {}
+    for nid, us in dt.items():
+        cf = nodes[nid]["callFrame"]
+        k = f'{cf["functionName"] or "(anonima)"} {cf["url"].split("/")[-1][:40]}:{cf["lineNumber"]}'
+        agg[k] = agg.get(k, 0) + us
+    total = sum(agg.values()) or 1
+    keys = ["TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration",
+            "LayoutCount", "RecalcStyleCount", "Frames", "JSHeapUsedSize", "Nodes", "JSEventListeners"]
+    return {"secondi": sec,
+            "delta": {k: round(m1.get(k, 0) - m0.get(k, 0), 3) for k in keys},
+            "ora": {k: m1.get(k) for k in ("JSHeapUsedSize", "Nodes", "JSEventListeners", "Documents", "Frames")},
+            "top": [(k, round(v / total * 100, 1)) for k, v in sorted(agg.items(), key=lambda x: -x[1])[:20]]}
+
+
 @app.get("/api/debug/page", dependencies=[api])
 async def debug_page(x: float | None = None, y: float | None = None, q: str | None = None):
     """Pulsanti e link visibili nella pagina (o gli elementi nel punto x,y, o quelli
