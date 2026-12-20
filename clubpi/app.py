@@ -2095,6 +2095,7 @@ def load_meta() -> dict:
     m.setdefault("duck_level", 30)
     m.setdefault("groups", [])
     m.setdefault("favs", [])
+    m.setdefault("fav_color", "#f59e0b")
     return m
 
 
@@ -2119,7 +2120,7 @@ def clips_payload() -> dict:
     return {"files": files, "solo": m["solo"], "master": m["master"],
             "duck": m["duck"], "duck_level": m["duck_level"],
             "groups": m["groups"], "colors": GROUP_COLORS, "color_cols": 6,
-            "favs": [f for f in m["favs"] if f in set(files)],
+            "favs": [f for f in m["favs"] if f in set(files)], "fav_color": m["fav_color"],
             "meta": meta, "playing": clips_playing()}
 
 
@@ -2322,9 +2323,12 @@ async def clip_groups(body: dict):
 
 @app.post("/api/clips/settings", dependencies=[api])
 async def clip_settings(body: dict):
-    """{"solo": bool, "master": 0-150, "duck": bool, "duck_level": 0-100}: una clip alla
-    volta / volume di tutte le clip / musica abbassata durante le clip e a quale livello."""
+    """{"solo": bool, "master": 0-150, "duck": bool, "duck_level": 0-100, "fav_color": "#rrggbb"}:
+    una clip alla volta / volume di tutte le clip / musica abbassata durante le clip e a quale
+    livello / colore della sezione Preferiti."""
     m = load_meta()
+    if body.get("fav_color") in GROUP_COLORS:
+        m["fav_color"] = body["fav_color"]
     if "solo" in body:
         m["solo"] = bool(body["solo"])
     if "master" in body:

@@ -67,8 +67,25 @@
   .pads button.play { background:#3a2e10; border-color:var(--acc); color:var(--acc); animation:pulse 1s ease-in-out infinite alternate; }
   .pads button .lp { position:absolute; top:4px; right:6px; font-size:11px; opacity:.8; }
   .pads button.g { border-left:5px solid var(--gc); }
-  .pads .ghead { grid-column:1/-1; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px;
-                 color:var(--dim); margin:6px 0 -2px; display:flex; align-items:center; gap:6px; }
+  .ghead { grid-column:1/-1; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px;
+           color:var(--dim); margin:8px 0 -2px; display:flex; align-items:center; gap:7px; background:none;
+           border:0; border-bottom:2px solid var(--gc, var(--line)); border-radius:0; padding:6px 2px; text-align:left; min-height:0; }
+  .ghead i { font-style:normal; width:12px; }
+  .ghead .gn { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ghead small { font-weight:600; opacity:.8; }
+  .ghead.closed { opacity:.75; }
+  .pads button.ghead { min-height:0; border-radius:0; font-size:12px; padding:6px 2px; word-break:normal; }
+  .pads .ghead:first-child { margin-top:0; }
+  .foldbar { display:flex; justify-content:flex-end; margin-bottom:6px; }
+  .foldbar button { padding:6px 10px; font-size:13px; }
+  .gbox { border:1px solid var(--line); border-left:5px solid var(--gc, var(--line)); border-radius:12px;
+          padding:4px 10px 6px; margin:0 0 12px; background:#ffffff06; }
+  .gbhead { display:flex; align-items:center; gap:6px; }
+  .gbhead .ghead { flex:1; margin:0; border-bottom:0; font-size:13px; color:inherit; min-width:0; }
+  .gbhead > button:not(.ghead) { flex:0 0 auto; padding:7px 9px; font-size:14px; }
+  .gbhead .del { color:var(--red); }
+  .crow { border-left:5px solid var(--gc, transparent); padding-left:8px; margin-left:-4px; border-radius:6px 0 0 6px; }
+  .gbox .hint { margin:6px 0; }
   .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
   .chips button { flex:0 0 auto; padding:7px 12px; font-size:14px; border-radius:20px; }
   .chips button.on { background:var(--gc, var(--acc)); border-color:var(--gc, var(--acc)); color:var(--gt, #111); }
@@ -692,23 +709,50 @@ function padBtn(file) {
 }
 const inG = (f, id) => id === '_fav' ? C.favs.includes(f) :
   id === '_none' ? !grp((C.meta[f] || {}).group) : (C.meta[f] || {}).group === id;
-// Sezioni nell'ordine in cui compaiono: Preferiti, i gruppi, Senza gruppo (solo quelle non vuote).
-function sections() {
+// Sezioni nell'ordine in cui compaiono: Preferiti, i gruppi, Senza gruppo.
+// all=true (Modifica) tiene anche i gruppi vuoti, così si possono gestire.
+function sections(all) {
   const favs = C.favs.filter(f => C.files.includes(f));
   const out = [];
-  if (favs.length) out.push({id: '_fav', name: '⭐ Preferiti', color: null, files: favs});
+  if (favs.length || all) out.push({id: '_fav', name: '⭐ Preferiti', color: C.fav_color, files: favs});
   C.groups.forEach(g => out.push({id: g.id, name: g.name, color: g.color, files: C.files.filter(f => inG(f, g.id))}));
   out.push({id: '_none', name: 'Senza gruppo', color: null, files: C.files.filter(f => inG(f, '_none'))});
-  return out.filter(s => s.files.length);
+  return out.filter(s => s.files.length || (all && s.id !== '_none'));
 }
-function sectionHead(s, box) {
-  const h = document.createElement('div'); h.className = 'ghead';
-  h.innerHTML = (s.color ? `<span class="gdot" style="--gc:${s.color}"></span>` : '') + esc(s.name);
+// Gruppi chiusi: uno stato per la vista principale e uno per Modifica (in Modifica si parte chiusi).
+const fold = {
+  get(k, id) { const o = JSON.parse(localStorage.getItem('clubpi_fold_' + k) || '{}');
+    return id in o ? o[id] : k === 'edit'; },
+  set(k, id, v) { const o = JSON.parse(localStorage.getItem('clubpi_fold_' + k) || '{}');
+    o[id] = v; localStorage.setItem('clubpi_fold_' + k, JSON.stringify(o)); },
+};
+// Colore con cui una clip appare in una sezione: nei Preferiti quello dei Preferiti, altrove quello del suo gruppo.
+const clipColor = (file, sec) => sec && sec.id === '_fav' ? C.fav_color : (grp((C.meta[file] || {}).group) || {}).color;
+function padBtn(file, color) {
+  const m = C.meta[file] || {};
+  const b = document.createElement('button'); b.dataset.file = file;
+  if (color) { b.classList.add('g'); b.style.setProperty('--gc', color); }
+  b.innerHTML = esc(label(file)) + (m.loop ? '<span class="lp">🔁</span>' : '');
+  b.onclick = async () => {
+    const r = await api('/api/samples/play', {file, toggle: true});
+    markPlaying(r.playing); if (!r.stopped) gateWarn();
+  };
+  return b;
+}
+function sectionHead(s, box, k) {
+  const closed = fold.get(k, s.id);
+  const h = document.createElement('button'); h.className = 'ghead' + (closed ? ' closed' : '');
+  if (s.color) h.style.setProperty('--gc', s.color);
+  h.innerHTML = `<i>${closed ? '▸' : '▾'}</i>` + (s.color ? `<span class="gdot" style="--gc:${s.color}"></span>` : '')
+    + `<span class="gn">${esc(s.name)}</span><small>${s.files.length}</small>`;
+  h.onclick = () => { fold.set(k, s.id, !closed); drawClips(); };
   box.appendChild(h);
+  return closed;
 }
 function drawClips(c) {
   if (c) C = c;
   C.favs = C.favs || [];
+  C.fav_color = C.fav_color || '#f59e0b';
   const secs = sections();
   if (gFilter && !secs.some(s => s.id === gFilter)) gFilter = '';
   // filtri: Tutte, Preferiti, gruppi
@@ -719,11 +763,11 @@ function drawClips(c) {
     b.onclick = () => { gFilter = id; localStorage.setItem('clubpi_group', id); drawClips(); }; chips.appendChild(b); };
   if (secs.length > 1) { mkChip('', 'Tutte'); secs.forEach(s => mkChip(s.id, s.name, s.color)); }
   chips.style.display = secs.length > 1 && !editing ? '' : 'none';
-  // pad: con "Tutte" divisi per sezione, altrimenti solo quella scelta
+  // pad: con "Tutte" divisi per sezione (ogni sezione si può chiudere), altrimenti solo quella scelta
   const pads = $('#pads'); pads.innerHTML = '';
-  if (gFilter) (secs.find(s => s.id === gFilter) || {files: []}).files.forEach(f => pads.appendChild(padBtn(f)));
-  else if (secs.length > 1) secs.forEach(s => { sectionHead(s, pads); s.files.forEach(f => pads.appendChild(padBtn(f))); });
-  else C.files.forEach(f => pads.appendChild(padBtn(f)));
+  if (gFilter) { const s = secs.find(x => x.id === gFilter) || {files: []}; s.files.forEach(f => pads.appendChild(padBtn(f, clipColor(f, s)))); }
+  else if (secs.length > 1) secs.forEach(s => { if (!sectionHead(s, pads, 'main')) s.files.forEach(f => pads.appendChild(padBtn(f, clipColor(f, s)))); });
+  else C.files.forEach(f => pads.appendChild(padBtn(f, clipColor(f))));
   if (!C.files.length) pads.innerHTML = '<p class="hint" style="grid-column:1/-1">Nessuna clip. Tocca "Carica" (mp3, wav, ogg, opus, flac, m4a, aac; massimo 30 MB).</p>';
   markPlaying(C.playing || []);
   if (!dragging('sMaster')) { $('#sMaster').value = C.master; $('#sMasterTxt').textContent = C.master + '%'; }
@@ -737,20 +781,56 @@ function drawClips(c) {
 }
 function markPlaying(list) {
   C.playing = list;
-  document.querySelectorAll('#pads button').forEach(b => b.classList.toggle('play', list.includes(b.dataset.file)));
+  document.querySelectorAll('#pads button[data-file]').forEach(b => b.classList.toggle('play', list.includes(b.dataset.file)));
 }
 const mkBtn = (txt, fn, cls, off) => { const b = document.createElement('button'); b.textContent = txt;
   if (cls) b.className = cls; b.disabled = !!off; b.onclick = fn; return b; };
 // Sposta una clip di una posizione dentro la sua sezione (l'ordine generale cambia solo lì).
 async function moveIn(list, i, d) {
   const a = list[i], b = list[i + d];
-  if (list === C.favs || list.isFav) {
+  if (list.isFav) {
     const l = list.slice(); [l[i], l[i + d]] = [l[i + d], l[i]];
     return drawClips(await api('/api/clips/favs', {files: l}));
   }
   const l = C.files.slice(), ia = l.indexOf(a), ib = l.indexOf(b);
   [l[ia], l[ib]] = [l[ib], l[ia]];
   await api('/api/samples/order', {files: l}); loadClips();
+}
+function clipRow(file, i, list, color) {
+  const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
+  const fav = C.favs.includes(file);
+  const row = document.createElement('div'); row.className = 'srow crow';
+  if (color) row.style.setProperty('--gc', color);
+  const top = document.createElement('div'); top.className = 'top';
+  const star = mkBtn(fav ? '⭐' : '☆', async () => drawClips(await api('/api/clips/meta', {file, fav: !fav})), fav ? 'on' : '');
+  star.title = fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti';
+  const name = document.createElement('span'); name.textContent = label(file); name.title = file;
+  top.append(star, name,
+    mkBtn('▲', () => moveIn(list, i, -1), '', i === 0),
+    mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
+  if (list.isFav) { row.append(top); return row; }   // nei Preferiti solo ordine e stella
+  top.append(
+    mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
+      if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
+    mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
+      await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
+  const opt2 = document.createElement('div'); opt2.className = 'opt';
+  const sel = document.createElement('select');
+  sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
+  sel.value = meta.group || '';
+  sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
+  if (!C.groups.length) sel.style.display = 'none';
+  opt2.append(sel,
+    mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
+    mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
+  const opt = document.createElement('div'); opt.className = 'opt';
+  opt.innerHTML = `<span>Vol</span><input type="range" min="0" max="150" value="${meta.vol}"><b>${meta.vol}%</b>`;
+  const r = opt.querySelector('input'), t = opt.querySelector('b');
+  r.oninput = () => t.textContent = r.value + '%';
+  r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
+  opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
+  row.append(top, opt2, opt);
+  return row;
 }
 function drawEdit() {
   const ed = $('#sEditList'), ge = $('#gEdit');
@@ -759,71 +839,56 @@ function drawEdit() {
   $('#sEdit').classList.toggle('on', editing);
   $('#sEdit').textContent = editing ? '✓ Fine' : '✎ Modifica';
   if (!editing) return;
-  // --- clip, divise per sezione come nella scheda principale
   ed.innerHTML = '';
-  sections().forEach(s => {
-    sectionHead(s, ed); ed.lastChild.style.margin = '14px 0 2px';
-    const list = s.files.slice(); list.isFav = s.id === '_fav';
-    list.forEach((file, i) => {
-      const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
-      const fav = C.favs.includes(file);
-      const row = document.createElement('div'); row.className = 'srow';
-      const top = document.createElement('div'); top.className = 'top';
-      const star = mkBtn(fav ? '⭐' : '☆', async () => drawClips(await api('/api/clips/meta', {file, fav: !fav})), fav ? 'on' : '');
-      star.title = fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti';
-      const name = document.createElement('span'); name.textContent = label(file); name.title = file;
-      top.append(star, name,
-        mkBtn('▲', () => moveIn(list, i, -1), '', i === 0),
-        mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
-      if (list.isFav) { row.append(top); ed.appendChild(row); return; }   // nei Preferiti solo ordine e stella
-      top.append(
-        mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
-          if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
-        mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
-          await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
-      const opt2 = document.createElement('div'); opt2.className = 'opt';
-      const sel = document.createElement('select');
-      sel.innerHTML = '<option value="">Nessun gruppo</option>' + C.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
-      sel.value = meta.group || '';
-      sel.onchange = async () => drawClips(await api('/api/clips/meta', {file, group: sel.value || null}));
-      if (!C.groups.length) sel.style.display = 'none';
-      opt2.append(sel,
-        mkBtn(meta.loop ? '🔁 sì' : '🔁 no', async () => drawClips(await api('/api/clips/meta', {file, loop: !meta.loop})), meta.loop ? 'on' : ''),
-        mkBtn(meta.duck ? '🔉 sì' : '🔉 no', async () => drawClips(await api('/api/clips/meta', {file, duck: !meta.duck})), meta.duck ? 'on' : ''));
-      const opt = document.createElement('div'); opt.className = 'opt';
-      opt.innerHTML = `<span>Vol</span><input type="range" min="0" max="150" value="${meta.vol}"><b>${meta.vol}%</b>`;
-      const r = opt.querySelector('input'), t = opt.querySelector('b');
-      r.oninput = () => t.textContent = r.value + '%';
-      r.onchange = async () => { C = await api('/api/clips/meta', {file, vol: +r.value}); };
-      opt.append(mkBtn('▶', async () => { const x = await api('/api/samples/play', {file, toggle: true}); C.playing = x.playing; }));
-      row.append(top, opt2, opt); ed.appendChild(row);
-    });
-  });
-  if (!C.files.length) ed.innerHTML = '<p class="hint">Nessuna clip.</p>';
-  // --- gruppi
-  ge.innerHTML = '<div class="label" style="margin-top:18px"><span>Gruppi</span></div>';
   const saveGroups = async gs => drawClips(await api('/api/clips/groups', {groups: gs}));
-  C.groups.forEach((g, i) => {
-    const row = document.createElement('div'); row.className = 'srow';
-    const top = document.createElement('div'); top.className = 'top';
-    const name = document.createElement('span'); name.innerHTML = `<span class="gdot" style="--gc:${g.color}"></span> ${esc(g.name)}`;
-    const gs = () => C.groups.map(x => ({...x}));
-    const move = d => { const l = gs(); [l[i], l[i + d]] = [l[i + d], l[i]]; saveGroups(l); };
-    top.append(name,
-      mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color);
-        if (c) { const l = gs(); l[i].color = c; saveGroups(l); } }),
-      mkBtn('▲', () => move(-1), '', i === 0),
-      mkBtn('▼', () => move(1), '', i === C.groups.length - 1),
-      mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[i].name = n.trim(); saveGroups(l); } }),
-      mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
-    row.append(top); ge.appendChild(row);
+  const gs = () => C.groups.map(x => ({...x}));
+  const secs = sections(true);
+  // apri/chiudi tutto
+  const bar = document.createElement('div'); bar.className = 'foldbar';
+  const allClosed = secs.every(s => fold.get('edit', s.id));
+  bar.append(mkBtn(allClosed ? '▾ Apri tutti' : '▸ Chiudi tutti', () => {
+    secs.forEach(s => fold.set('edit', s.id, !allClosed)); drawClips(); }));
+  ed.appendChild(bar);
+  // ogni sezione è una scheda: testata con colore, nome, numero di clip e opzioni del gruppo
+  secs.forEach(s => {
+    const box = document.createElement('div'); box.className = 'gbox';
+    if (s.color) box.style.setProperty('--gc', s.color);
+    const head = document.createElement('div'); head.className = 'gbhead';
+    const closed = sectionHead(s, head, 'edit');
+    const gi = C.groups.findIndex(g => g.id === s.id);
+    if (s.id === '_fav') {
+      head.append(mkBtn('🎨', async () => { const c = await pickColor('Colore dei Preferiti', C.fav_color);
+        if (c) drawClips(await api('/api/clips/settings', {fav_color: c})); }));
+    } else if (gi >= 0) {
+      const g = C.groups[gi];
+      const move = d => { const l = gs(); [l[gi], l[gi + d]] = [l[gi + d], l[gi]]; saveGroups(l); };
+      head.append(
+        mkBtn('🎨', async () => { const c = await pickColor(`Colore del gruppo "${g.name}"`, g.color);
+          if (c) { const l = gs(); l[gi].color = c; saveGroups(l); } }),
+        mkBtn('▲', () => move(-1), '', gi === 0),
+        mkBtn('▼', () => move(1), '', gi === C.groups.length - 1),
+        mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[gi].name = n.trim(); saveGroups(l); } }),
+        mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
+    }
+    box.appendChild(head);
+    if (!closed) {
+      const list = s.files.slice(); list.isFav = s.id === '_fav';
+      list.forEach((file, i) => box.appendChild(clipRow(file, i, list, clipColor(file, s))));
+      if (!list.length) box.insertAdjacentHTML('beforeend', `<p class="hint">${list.isFav
+        ? 'Nessun preferito: tocca ☆ su una clip.' : 'Gruppo vuoto: scegli questo gruppo dal menu di una clip.'}</p>`);
+    }
+    ed.appendChild(box);
   });
+  if (!C.files.length) ed.insertAdjacentHTML('beforeend', '<p class="hint">Nessuna clip.</p>');
+  // nuovo gruppo
+  ge.innerHTML = '';
   ge.appendChild(mkBtn('＋ Nuovo gruppo', async () => {
     const n = prompt('Nome del nuovo gruppo (es. Jingle, Effetti, Sigle)'); if (!n || !n.trim()) return;
     const used = C.groups.map(g => g.color);
     const vivid = C.colors.slice(12, 24), def = vivid.find(c => !used.includes(c)) || vivid[0];
     const color = await pickColor(`Colore del gruppo "${n.trim()}"`, def) || def;
-    saveGroups([...C.groups, {id: 'g' + Date.now().toString(36), name: n.trim(), color}]);
+    const id = 'g' + Date.now().toString(36); fold.set('edit', id, false);
+    saveGroups([...C.groups, {id, name: n.trim(), color}]);
   }, '', C.groups.length >= 12));
   ge.lastChild.style.cssText = 'width:100%;margin-top:8px';
 }
