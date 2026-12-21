@@ -132,6 +132,14 @@
              width:min(100%, calc((100dvh - 190px) * var(--ar, .5556))); aspect-ratio:var(--ar, .5556); }
   #vncWrap iframe { width:100%; height:100%; border:0; display:block; }
   /* tavolozza colori */
+  #dlg { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:40; }
+  #dlg .box { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; width:min(92vw, 380px); }
+  #dlg p { color:var(--dim); font-size:14px; margin:8px 0 0; white-space:pre-line; word-break:break-word; }
+  #dlg p:empty { display:none; }
+  #dlg input { width:100%; margin-top:12px; }
+  #dlg .row { margin-top:14px; }
+  #dlg #dlgOk { border-color:var(--acc); color:var(--acc); font-weight:700; }
+  #dlg #dlgOk.danger { border-color:var(--red); color:var(--red); }
   #palette { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:30; }
   #palette .box { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; width:min(92vw, 380px); }
   #palette .sw { display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; margin:10px 0; }
@@ -385,6 +393,13 @@
   </div>
 </section>
 
+<div id="dlg"><div class="box">
+  <b id="dlgTitle"></b>
+  <p id="dlgText"></p>
+  <input id="dlgInput" type="text" autocomplete="off">
+  <div class="row"><button id="dlgCancel">Annulla</button><button id="dlgOk">OK</button></div>
+</div></div>
+
 <div id="palette"><div class="box">
   <b id="palTitle">Colore</b>
   <div class="sw" id="palSw"></div>
@@ -412,11 +427,35 @@ if (qs.toString() || fromShare) history.replaceState(null, '', '/');
 const toast = (m, ms) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block';
   clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', ms || (m.startsWith('⚠') ? 5000 : 2200)); };
 
+// Finestra del pannello al posto di prompt()/confirm() del browser.
+// Con value (anche '') chiede un testo e restituisce il testo o null; senza, restituisce true/false.
+function dialog({title, text = '', value = null, placeholder = '', ok = 'OK', cancel = 'Annulla', danger = false, type = 'text'}) {
+  return new Promise(done => {
+    const d = $('#dlg'), inp = $('#dlgInput'), okB = $('#dlgOk'), noB = $('#dlgCancel');
+    $('#dlgTitle').textContent = title; $('#dlgText').textContent = text;
+    const asks = value !== null;
+    inp.style.display = asks ? '' : 'none'; inp.type = type; inp.value = asks ? value : ''; inp.placeholder = placeholder;
+    okB.textContent = ok; okB.classList.toggle('danger', !!danger);
+    noB.textContent = cancel || ''; noB.style.display = cancel ? '' : 'none';
+    const close = v => { d.style.display = 'none'; document.removeEventListener('keydown', key, true); done(v); };
+    const yes = () => close(asks ? inp.value : true), no = () => close(asks ? null : false);
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); no(); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.target === noB ? no() : yes(); } };
+    okB.onclick = yes; noB.onclick = no; d.onclick = e => { if (e.target === d) no(); };
+    document.addEventListener('keydown', key, true);
+    d.style.display = 'flex';
+    if (asks) setTimeout(() => { inp.focus(); inp.select(); }, 30); else setTimeout(() => okB.focus(), 30);
+  });
+}
+const askText = (title, value = '', placeholder = '', more = {}) => dialog({title, value, placeholder, ok: 'Salva', ...more});
+const askYes = (title, text, ok = 'Sì', danger = false) => dialog({title, text, ok, danger});
 async function api(path, body) {
   const opt = { headers: {'x-token': token} };
   if (body !== undefined) { opt.method = 'POST'; opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
-  if (r.status === 401) { token = prompt('Token di ClubPi') || ''; localStorage.setItem('clubpi_token', token); return api(path, body); }
+  if (r.status === 401) {
+    token = (await dialog({title: 'Token di ClubPi', text: 'Lo trovi nel file clubpi.env sul Pi.', value: '', type: 'password', ok: 'Entra'})) || '';
+    localStorage.setItem('clubpi_token', token); return api(path, body); }
   if (!r.ok) { let d; try { d = (await r.json()).detail } catch { d = r.statusText }
     toast('Errore: ' + d); throw new Error(d); }
   return (r.headers.get('content-type') || '').includes('json') ? r.json() : r;
@@ -839,9 +878,9 @@ function clipRow(file, i, list, color) {
     mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
   if (list.isFav) { row.append(top); return row; }   // nei Preferiti solo ordine e stella
   top.append(
-    mkBtn('✎', async () => { const n = prompt('Nuovo nome della clip', label(file));
+    mkBtn('✎', async () => { const n = await askText('Nuovo nome della clip', label(file));
       if (n && n.trim() && n.trim() !== label(file)) { await api('/api/samples/rename', {file, name: n.trim()}); loadClips(); } }),
-    mkBtn('🗑', async () => { if (confirm(`Cancellare "${label(file)}"? Il file viene eliminato dal computer.`)) {
+    mkBtn('🗑', async () => { if (await askYes(`Cancellare "${label(file)}"?`, 'Il file viene eliminato dal Pi.', 'Cancella', true)) {
       await api('/api/samples/delete', {file}); loadClips(); } }, 'del'));
   const opt2 = document.createElement('div'); opt2.className = 'opt';
   const sel = document.createElement('select');
@@ -985,8 +1024,8 @@ function drawEdit() {
           if (c) { const l = gs(); l[gi].color = c; saveGroups(l); } }),
         mkBtn('▲', () => move(-1), '', gi === 0),
         mkBtn('▼', () => move(1), '', gi === C.groups.length - 1),
-        mkBtn('✎', () => { const n = prompt('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[gi].name = n.trim(); saveGroups(l); } }),
-        mkBtn('🗑', () => { if (confirm(`Cancellare il gruppo "${g.name}"? Le clip restano, senza gruppo.`)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
+        mkBtn('✎', async () => { const n = await askText('Nome del gruppo', g.name); if (n && n.trim()) { const l = gs(); l[gi].name = n.trim(); saveGroups(l); } }),
+        mkBtn('🗑', async () => { if (await askYes(`Cancellare il gruppo "${g.name}"?`, 'Le clip restano, senza gruppo.', 'Cancella', true)) saveGroups(gs().filter(x => x.id !== g.id)); }, 'del'));
     }
     if (tools.children.length) head.appendChild(tools);
     box.appendChild(head);
@@ -1006,7 +1045,7 @@ function drawEdit() {
   // nuovo gruppo
   ge.innerHTML = '';
   ge.appendChild(mkBtn('＋ Nuovo gruppo', async () => {
-    const n = prompt('Nome del nuovo gruppo (es. Jingle, Effetti, Sigle)'); if (!n || !n.trim()) return;
+    const n = await askText('Nuovo gruppo', '', 'Nome (es. Jingle, Effetti, Sigle)', {ok: 'Avanti'}); if (!n || !n.trim()) return;
     const used = C.groups.map(g => g.color);
     const vivid = C.colors.slice(12, 24);
     const def = vivid.find(c => !used.includes(c)) || C.colors.find(c => !used.includes(c)) || vivid[C.groups.length % 12];
@@ -1055,7 +1094,7 @@ function drawOutputs(o) {
     b.onclick = async () => {
       b.disabled = true;
       try { drawOutputs(await api('/api/outputs', {id: x.id, on: !x.on})); }
-      catch (e) { alert(e.message || e); } finally { b.disabled = false; }
+      catch {} finally { b.disabled = false; }   // l'errore lo mostra già api()
     };
     box.appendChild(b);
   });
@@ -1081,12 +1120,12 @@ function drawBt(devs) {
     const act = async (action, b) => {
       b.disabled = true; const t = b.textContent; b.textContent = '…';
       try { drawBt((await api('/api/bluetooth', {mac: d.mac, action})).devices); loadOutputs(); }
-      catch (e) { alert(e.message || e); b.disabled = false; b.textContent = t; }
+      catch { b.disabled = false; b.textContent = t; }
     };
     top.append(name);
     if (d.connected) top.append(mkBtn('Scollega', function () { act('disconnect', this); }));
     else top.append(mkBtn('Collega', function () { act('connect', this); }));
-    if (d.paired) top.append(mkBtn('🗑', function () { if (confirm(`Dimenticare "${d.name}"?`)) act('forget', this); }, 'del'));
+    if (d.paired) top.append(mkBtn('🗑', async function () { if (await askYes(`Dimenticare "${d.name}"?`, 'Per usarla di nuovo andrà abbinata da capo.', 'Dimentica', true)) act('forget', this); }, 'del'));
     row.append(top); box.appendChild(row);
   });
   const again = mkBtn('🔎 Cerca casse', () => loadBt(true)); again.style.cssText = 'width:100%;margin-top:8px';
@@ -1271,7 +1310,7 @@ $('#brPower').onclick = async () => {
   const b = $('#brPower'), on = S && S.browser === false;
   let force = false;
   if (!on && S && S.room && S.room.in_room) {
-    if (!confirm('ClubPi è in una stanza: spegnendo Chromium esce dalla stanza. Continuare?')) return;
+    if (!await askYes('Spegnere Chromium?', 'ClubPi è in una stanza: spegnendo Chromium esce dalla stanza.', 'Spegni', true)) return;
     force = true;
   }
   b.disabled = true; b.textContent = on ? 'Accendo Chromium…' : 'Spengo Chromium…';
@@ -1313,9 +1352,11 @@ setInterval(() => { if (!document.hidden && $('#t-live').classList.contains('on'
 if (startTab) { const b = document.querySelector(`nav button[data-t="${startTab}"]`); if (b) b.click(); }
 // Link condiviso verso ClubPi (entra subito) o pannello aperto con ?room=… (chiede prima).
 if (/clubhouse\.com/i.test(sharedText)) {
-  if (fromShare || confirm('Far entrare ClubPi in questa stanza?\n\n' + sharedText)) {
-    document.querySelector('nav button[data-t=acc]').click(); joinRoom(sharedText);
-  }
+  (async () => {
+    if (fromShare || await askYes('Far entrare ClubPi in questa stanza?', sharedText, 'Entra')) {
+      document.querySelector('nav button[data-t=acc]').click(); joinRoom(sharedText);
+    }
+  })();
 } else if (fromShare && /https?:\/\//i.test(sharedText)) {
   srcPick = 'link'; localStorage.setItem('clubpi_src', 'link'); showSrc('link');
   toast('Suono il link condiviso…'); linkPlay(sharedText, false);
