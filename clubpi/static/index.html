@@ -885,7 +885,7 @@ function groupDrag(box, title, saveGroups) {
       return {b, mid: r.top + scrollY + r.height / 2}; });
     try { title.setPointerCapture(st.pid); } catch {}
   };
-  const target = y => st.others.filter(o => o.mid < y).length;
+  const target = (y, others = st.others) => others.filter(o => o.mid < y).length;
   title.addEventListener('contextmenu', e => e.preventDefault());
   title.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, {passive: false});
   title.addEventListener('pointerdown', e => {
@@ -918,7 +918,7 @@ function groupDrag(box, title, saveGroups) {
     box.classList.remove('drag'); box.style.transform = ''; clear();
     if (e.type === 'pointercancel') return;
     const ids = was.others.map(o => o.b.dataset.gid);
-    ids.splice(target(was.y + scrollY), 0, box.dataset.gid);
+    ids.splice(target(was.y + scrollY, was.others), 0, box.dataset.gid);
     if (ids.join() === C.groups.map(g => g.id).join()) return;
     saveGroups(ids.map(id => ({...C.groups.find(g => g.id === id)})));
   };
