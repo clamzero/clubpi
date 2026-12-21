@@ -46,7 +46,7 @@ da solo. In Portainer diventa uno stack.
 ## Installazione
 
 ```bash
-git clone https://github.com/<utente>/clubpi.git ~/clubpi
+git clone https://github.com/clamzero/clubpi.git ~/clubpi
 cd ~/clubpi
 ./clubpi.sh setup
 ```
@@ -63,7 +63,7 @@ Poi:
 
 Per scegliere i moduli modifica `CLUBPI_MODULES` in `.env` e lancia `./clubpi.sh up`.
 Per non costruire le immagini sul Pi usa quelle pubblicate da GitHub Actions:
-`CLUBPI_IMAGE_PREFIX=ghcr.io/<utente>/`.
+`CLUBPI_IMAGE_PREFIX=ghcr.io/clamzero/`.
 
 ### Con Portainer
 
