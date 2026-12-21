@@ -82,6 +82,12 @@
           padding:4px 10px 6px; margin:0 0 12px; background:#ffffff06; }
   .gbhead .ghead { width:100%; margin:0; border-bottom:0; font-size:14px; color:inherit; }
   .gbox[data-gid] .ghead { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; cursor:grab; }
+  .crow .cname { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; cursor:grab; }
+  .crow.drag, .crow.dropb, .crow.dropa { position:relative; z-index:5; background:var(--card, #1c1f25); }
+  .crow.drag { opacity:.92; box-shadow:0 8px 22px #000a; }
+  .crow.dropb { box-shadow:0 -3px 0 var(--acc); }
+  .crow.dropa { box-shadow:0 3px 0 var(--acc); }
+  .gtools .az { font-size:12px; font-weight:700; }
   .gbox.drag { position:relative; z-index:5; opacity:.92; box-shadow:0 10px 28px #000a; transition:none; }
   .gbox.dropb { box-shadow:0 -4px 0 var(--acc); }
   .gbox.dropa { box-shadow:0 4px 0 var(--acc); }
@@ -821,12 +827,13 @@ async function moveIn(list, i, d) {
 function clipRow(file, i, list, color) {
   const meta = C.meta[file] || {vol: 100, loop: false, duck: true, group: null};
   const fav = C.favs.includes(file);
-  const row = document.createElement('div'); row.className = 'srow crow';
+  const row = document.createElement('div'); row.className = 'srow crow'; row.dataset.file = file;
   if (color) row.style.setProperty('--gc', color);
   const top = document.createElement('div'); top.className = 'top';
   const star = mkBtn(fav ? '⭐' : '☆', async () => drawClips(await api('/api/clips/meta', {file, fav: !fav})), fav ? 'on' : '');
   star.title = fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti';
-  const name = document.createElement('span'); name.textContent = label(file); name.title = file;
+  const name = document.createElement('span'); name.className = 'cname'; name.textContent = label(file);
+  name.title = 'Tieni premuto e trascina per spostare';
   top.append(name, star,
     mkBtn('▲', () => moveIn(list, i, -1), '', i === 0),
     mkBtn('▼', () => moveIn(list, i, 1), '', i === list.length - 1));
@@ -871,29 +878,29 @@ function preview(file, vol) {
   pvMark();
 }
 pvAudio.onended = () => { previewing = null; pvMark(); };
-// ---- ordinare i gruppi trascinando il titolo (Modifica). Col dito: tieni premuto un attimo
-// sul titolo e poi trascina (così lo scorrimento normale della pagina resta libero); col mouse
-// basta trascinare. Preferiti resta sempre in cima e "Senza gruppo" in fondo.
+// ---- ordinare trascinando (gruppi e clip in Modifica). Col dito: tieni premuto un attimo
+// e poi trascina (così lo scorrimento normale della pagina resta libero); col mouse basta
+// trascinare. handle = dove si prende, item = cosa si sposta, items() = gli elementi tra cui
+// si sposta, key = identificativo, drop(ids) = salva il nuovo ordine.
 let dragEnded = 0;
-function groupDrag(box, title, saveGroups) {
+function makeDrag({handle, item, items, key, drop}) {
   let st = null;
-  const boxes = () => [...document.querySelectorAll('#sEditList .gbox[data-gid]')];
-  const clear = () => boxes().forEach(b => b.classList.remove('dropb', 'dropa'));
+  const clear = () => items().forEach(b => b.classList.remove('dropb', 'dropa'));
   const begin = () => {
-    st.on = true; box.classList.add('drag'); navigator.vibrate?.(15);
-    st.others = boxes().filter(b => b !== box).map(b => { const r = b.getBoundingClientRect();
+    st.on = true; item.classList.add('drag'); navigator.vibrate?.(15);
+    st.others = items().filter(b => b !== item).map(b => { const r = b.getBoundingClientRect();
       return {b, mid: r.top + scrollY + r.height / 2}; });
-    try { title.setPointerCapture(st.pid); } catch {}
+    try { handle.setPointerCapture(st.pid); } catch {}
   };
-  const target = (y, others = st.others) => others.filter(o => o.mid < y).length;
-  title.addEventListener('contextmenu', e => e.preventDefault());
-  title.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, {passive: false});
-  title.addEventListener('pointerdown', e => {
+  const target = (y, others) => others.filter(o => o.mid < y).length;
+  handle.addEventListener('contextmenu', e => e.preventDefault());
+  handle.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, {passive: false});
+  handle.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     st = {pid: e.pointerId, y0: e.clientY, sy0: scrollY, touch: e.pointerType !== 'mouse', on: false, y: e.clientY};
     if (st.touch) st.timer = setTimeout(() => st && begin(), 320);
   });
-  title.addEventListener('pointermove', e => {
+  handle.addEventListener('pointermove', e => {
     if (!st || e.pointerId !== st.pid) return;
     st.y = e.clientY;
     const dy = e.clientY - st.y0;
@@ -901,11 +908,10 @@ function groupDrag(box, title, saveGroups) {
       if (st.touch && Math.abs(dy) > 8) { clearTimeout(st.timer); st = null; return; }   // è uno scorrimento
       if (!st.touch && Math.abs(dy) > 5) begin(); else return;
     }
-    // scorre la pagina vicino ai bordi
     if (e.clientY < 70) scrollBy(0, -12); else if (e.clientY > innerHeight - 90) scrollBy(0, 12);
-    box.style.transform = `translateY(${dy + scrollY - st.sy0}px)`;
+    item.style.transform = `translateY(${dy + scrollY - st.sy0}px)`;
     clear();
-    const t = target(e.clientY + scrollY);
+    const t = target(e.clientY + scrollY, st.others);
     if (t < st.others.length) st.others[t].b.classList.add('dropb');
     else if (st.others.length) st.others[st.others.length - 1].b.classList.add('dropa');
   });
@@ -915,16 +921,26 @@ function groupDrag(box, title, saveGroups) {
     const was = st; st = null;
     if (!was.on) return;
     dragEnded = Date.now();
-    box.classList.remove('drag'); box.style.transform = ''; clear();
+    item.classList.remove('drag'); item.style.transform = ''; clear();
     if (e.type === 'pointercancel') return;
-    const ids = was.others.map(o => o.b.dataset.gid);
-    ids.splice(target(was.y + scrollY, was.others), 0, box.dataset.gid);
-    if (ids.join() === C.groups.map(g => g.id).join()) return;
-    saveGroups(ids.map(id => ({...C.groups.find(g => g.id === id)})));
+    const before = items().map(key);
+    const ids = was.others.map(o => key(o.b));
+    ids.splice(target(was.y + scrollY, was.others), 0, key(item));
+    if (ids.join('\n') !== before.join('\n')) drop(ids);
   };
-  title.addEventListener('pointerup', end);
-  title.addEventListener('pointercancel', end);
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
 }
+// Nuovo ordine delle clip di una sezione: nei Preferiti è la loro lista, altrove le clip
+// prendono, nell'ordine generale, i posti che la sezione occupava già.
+async function saveSection(isFav, files) {
+  if (isFav) return drawClips(await api('/api/clips/favs', {files}));
+  const set = new Set(files), l = C.files.slice();
+  const pos = l.map((f, i) => set.has(f) ? i : -1).filter(i => i >= 0);
+  pos.forEach((p, k) => l[p] = files[k]);
+  await api('/api/samples/order', {files: l}); loadClips();
+}
+const abc = files => files.slice().sort((a, b) => label(a).localeCompare(label(b), 'it', {numeric: true, sensitivity: 'base'}));
 function drawEdit() {
   const ed = $('#sEditList'), ge = $('#gEdit');
   $('#pads').style.display = editing ? 'none' : '';
@@ -949,8 +965,15 @@ function drawEdit() {
     const head = document.createElement('div'); head.className = 'gbhead';
     const closed = sectionHead(s, head, 'edit');
     const gi = C.groups.findIndex(g => g.id === s.id);
-    if (gi >= 0) { box.dataset.gid = s.id; groupDrag(box, head.querySelector('.ghead'), saveGroups); }
+    if (gi >= 0) { box.dataset.gid = s.id;
+      makeDrag({handle: head.querySelector('.ghead'), item: box, key: b => b.dataset.gid,
+        items: () => [...document.querySelectorAll('#sEditList .gbox[data-gid]')],
+        drop: ids => saveGroups(ids.map(id => ({...C.groups.find(g => g.id === id)})))}); }
+    // A→Z: clip della sezione in ordine alfabetico
+    const azBtn = mkBtn('A→Z', () => saveSection(s.id === '_fav', abc(s.files)), 'az', s.files.length < 2);
+    azBtn.title = 'Metti in ordine alfabetico le clip di questa sezione';
     const tools = document.createElement('div'); tools.className = 'gtools';
+    tools.append(azBtn);
     if (s.id === '_fav') {
       tools.append(mkBtn('🎨', async () => { const c = await pickColor('Colore dei Preferiti', C.fav_color);
         if (c) drawClips(await api('/api/clips/settings', {fav_color: c})); }));
@@ -969,7 +992,11 @@ function drawEdit() {
     box.appendChild(head);
     if (!closed) {
       const list = s.files.slice(); list.isFav = s.id === '_fav';
-      list.forEach((file, i) => box.appendChild(clipRow(file, i, list)));
+      list.forEach((file, i) => {
+        const row = clipRow(file, i, list); box.appendChild(row);
+        makeDrag({handle: row.querySelector('.cname'), item: row, key: x => x.dataset.file,
+          items: () => [...box.querySelectorAll(':scope > .crow')], drop: ids => saveSection(list.isFav, ids)});
+      });
       if (!list.length) box.insertAdjacentHTML('beforeend', `<p class="hint">${list.isFav
         ? 'Nessun preferito: tocca ☆ su una clip.' : 'Gruppo vuoto: scegli questo gruppo dal menu di una clip.'}</p>`);
     }
