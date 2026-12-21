@@ -1,3 +1,7 @@
+# "plexamp" module: headless Plexamp, controlled from the Plexamp app on your phone.
+# It plays on the shared "clubmusic" sink; ClubPi takes it to the chosen outputs.
+# First link to your Plex account: ./clubpi.sh plexamp-claim
+# --
 # Modulo "plexamp": Plexamp headless, controllato dall'app Plexamp sul telefono.
 # Suona sul sink comune "clubmusic"; ClubPi lo porta alle uscite scelte.
 # Primo collegamento all'account Plex: ./clubpi.sh plexamp-claim
@@ -10,16 +14,17 @@ services:
       dockerfile: modules/plexamp/Dockerfile
     container_name: plexamp
     restart: unless-stopped
-    network_mode: host          # Plex lo trova in rete; API su :32500
+    network_mode: host          # found by Plex / trovato da Plex; API :32500
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       TZ: ${TZ:-Europe/Rome}
+      CLUBPI_LANG: ${CLUBPI_LANG:-en}
       XDG_RUNTIME_DIR: /run/user/${PUID:-1000}
       PULSE_SERVER: unix:/run/user/${PUID:-1000}/pulse/native
       PLEXAMP_VERSION: ${PLEXAMP_VERSION:-4.13.2}
     volumes:
-      - plexamp_app:/home/pi/plexamp                    # programma (scaricato al primo avvio)
-      - plexamp_data:/home/pi/.local/share/Plexamp      # collegamento all'account e impostazioni
+      - plexamp_app:/home/pi/plexamp                    # program, downloaded on first start / programma
+      - plexamp_data:/home/pi/.local/share/Plexamp      # account link and settings / collegamento e impostazioni
       - type: bind
         source: /run/user
         target: /run/user

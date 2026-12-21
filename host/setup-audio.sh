@@ -13,9 +13,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="$HOME/.local/share/clubpi-host"
 UNITS="$HOME/.config/systemd/user"
-[ "$(id -u)" -ne 0 ] || { echo "Lancialo con il tuo utente, non come root (sudo viene chiesto quando serve)"; exit 1; }
+# Lingua dei messaggi: CLUBPI_LANG (lo passa clubpi.sh da .env), altrimenti la lingua del sistema.
+is_it() { case "${CLUBPI_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in it*) return 0;; *) return 1;; esac; }
+t() { if is_it; then printf '%s' "$1"; else printf '%s' "$2"; fi; }   # t "italiano" "english"
+[ "$(id -u)" -ne 0 ] || { t "Lancialo con il tuo utente, non come root (sudo viene chiesto quando serve)" \
+                            "Run it as your normal user, not as root (sudo is asked for when needed)"; echo; exit 1; }
 
-echo "==> Pacchetti audio"
+echo "==> $(t "Pacchetti audio" "Audio packages")"
 PKGS="pipewire pipewire-pulse wireplumber pulseaudio-utils swh-plugins libspa-0.2-bluetooth bluez dbus-user-session"
 missing=$(for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || echo "$p"; done)
 if [ -n "$missing" ]; then
@@ -24,12 +28,12 @@ if [ -n "$missing" ]; then
   sudo apt-get install -y --no-install-recommends $missing
 fi
 
-echo "==> Sessione utente sempre attiva (PipeWire senza login)"
+echo "==> $(t "Sessione utente sempre attiva (PipeWire senza login)" "User session always on (PipeWire without login)")"
 loginctl show-user "$USER" -p Linger 2>/dev/null | grep -q yes || sudo loginctl enable-linger "$USER"
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 systemctl --user enable --now pipewire pipewire-pulse wireplumber >/dev/null
 
-echo "==> Compressore e dispositivi virtuali"
+echo "==> $(t "Compressore e dispositivi virtuali" "Compressor and virtual devices")"
 mkdir -p "$DEST" "$UNITS"
 changed=0
 put() {  # sorgente destinazione
@@ -79,10 +83,10 @@ systemctl --user enable clubpi-dsp clubpi-audio >/dev/null 2>&1
 if [ "$changed" = 1 ] || ! systemctl --user is-active -q clubpi-audio; then
   systemctl --user restart clubpi-dsp 2>/dev/null || true
   systemctl --user restart clubpi-audio
-  echo "   audio (ri)avviato"
+  echo "   $(t "audio (ri)avviato" "audio (re)started")"
   echo "changed" > "$DEST/.restarted"   # clubpi.sh riavvia i container che usano l'audio
 else
-  echo "   già aggiornato"
+  echo "   $(t "già aggiornato" "already up to date")"
 fi
 
 pactl list short sinks | awk '{print "   " $2}' | grep -E "club" || true

@@ -1,3 +1,8 @@
+# "ma-player" module: the "ClubPi" player for Music Assistant (Sendspin).
+# Music Assistant finds it on the network and shows it as the "ClubPi" player:
+# what you play on it reaches the shared "clubmusic" sink and from there the
+# outputs chosen in the panel (live, Bluetooth, DLNA, ...).
+# --
 # Modulo "ma-player": il lettore "ClubPi" per Music Assistant (Sendspin).
 # Music Assistant lo trova da solo in rete e lo mostra come lettore "ClubPi":
 # quello che ci fai suonare arriva sul sink comune "clubmusic" e da lì alle uscite
@@ -11,15 +16,16 @@ services:
       dockerfile: modules/ma-player/Dockerfile
     container_name: clubpi-ma-player
     restart: unless-stopped
-    network_mode: host          # Music Assistant lo scopre in rete (mDNS, porta 8928)
+    network_mode: host          # found by Music Assistant / trovato da Music Assistant (mDNS, 8928)
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       TZ: ${TZ:-Europe/Rome}
+      CLUBPI_LANG: ${CLUBPI_LANG:-en}
       XDG_RUNTIME_DIR: /run/user/${PUID:-1000}
       PULSE_SERVER: unix:/run/user/${PUID:-1000}/pulse/native
       PLAYER_NAME: ${MA_PLAYER_NAME:-ClubPi}
     volumes:
-      - ma_player_data:/data                    # identità del lettore (resta uguale tra i riavvii)
+      - ma_player_data:/data                    # player identity / identità del lettore
       - type: bind
         source: /run/user
         target: /run/user

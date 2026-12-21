@@ -1,3 +1,6 @@
+# ClubPi in a container: Chromium (Clubhouse web) on a virtual screen, noVNC and the panel.
+# Audio stays on the computer: the container uses the user's PipeWire through /run/user/<uid>.
+# --
 # ClubPi in un container: Chromium (Clubhouse web) su schermo virtuale, noVNC e pannello.
 # L'audio resta sul computer: il container usa il PipeWire dell'utente tramite /run/user/<uid>.
 FROM debian:trixie-slim

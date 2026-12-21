@@ -69,8 +69,9 @@ To choose the modules, edit `CLUBPI_MODULES` in `.env` and run `./clubpi.sh up`.
 To avoid building the images on the Pi, use the ones published by GitHub Actions:
 `CLUBPI_IMAGE_PREFIX=ghcr.io/clamzero/`.
 
-The installer messages and the comments in `.env.example` are in Italian; the
-variable names and this README explain them.
+`./clubpi.sh` messages and container logs follow `CLUBPI_LANG` in `.env` (`en` or
+`it`); `setup` sets it from the system language. The comments in `.env.example`
+are in both languages.
 
 ### With Portainer
 
@@ -109,6 +110,10 @@ The panel starts in your phone's language (Italian if the phone is set to
 Italian, English otherwise). To change it: **Account → Language**. The choice is
 saved in the browser. Error messages from ClubPi are translated too; messages
 that come from Clubhouse itself are shown as Clubhouse writes them.
+
+On the computer, `CLUBPI_LANG` in `.env` (`en` or `it`) sets the language of
+`./clubpi.sh` and of the container logs. Raw API messages (for Home Assistant and
+other clients) and the comments in the code are in Italian.
 
 ## Music
 

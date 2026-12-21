@@ -1,3 +1,8 @@
+# Headless Plexamp in a container. It plays on the shared "clubmusic" sink of the
+# computer's PipeWire; from there ClubPi copies the audio to the chosen outputs.
+# Plexamp is a Plex program: it is not included in the image, the container
+# downloads it from plex.tv on first start (version PLEXAMP_VERSION).
+# --
 # Plexamp headless in un container. Suona sul sink comune "clubmusic" del PipeWire
 # del computer; da lì ClubPi copia l'audio verso le uscite scelte.
 # Plexamp è un programma di Plex: non è incluso nell'immagine, il container lo

@@ -99,6 +99,8 @@ cancella i suoi dati.
 4. Per entrare in una stanza cercala in **Account → Stanza** o incolla il link, oppure da Clubhouse usa **Condividi → ClubPi** (vedi sotto).
 
 Il pannello è in italiano e in inglese: parte nella lingua del telefono e si cambia in **Account → Lingua**.
+Sul computer, `CLUBPI_LANG` in `.env` (`it` oppure `en`) sceglie la lingua di `./clubpi.sh` e dei log dei
+container; `setup` la imposta dalla lingua del sistema.
 
 ## Musica
 

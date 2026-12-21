@@ -1,3 +1,7 @@
+# "ClubPi" player for Music Assistant: a Sendspin client (Music Assistant's native
+# protocol), playing on the shared "clubmusic" music sink of the computer's
+# PipeWire (via pipewire-alsa).
+# --
 # Lettore "ClubPi" per Music Assistant: client Sendspin (il protocollo nativo di
 # Music Assistant), con uscita sul sink comune della musica "clubmusic" del
 # PipeWire del computer (via pipewire-alsa).

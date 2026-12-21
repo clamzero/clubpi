@@ -1,3 +1,10 @@
+# "music-assistant" module: the Music Assistant server (official image).
+# It gathers music services (YouTube Music, Spotify, Plex, Tidal, radio, ...) and
+# plays them on the network's players, including "ClubPi" (ma-player module).
+# If you already have Music Assistant (for example as a Home Assistant add-on) you
+# don't need it: use only the ma-player module.
+# Interface: http://<computer>:8095
+# --
 # Modulo "music-assistant": il server Music Assistant (immagine ufficiale).
 # Riunisce i servizi musicali (YouTube Music, Spotify, Plex, Tidal, radio, ...) e
 # li fa suonare sui lettori della rete, tra cui "ClubPi" (modulo ma-player).
@@ -10,7 +17,7 @@ services:
     image: ghcr.io/music-assistant/server:${MA_VERSION:-latest}
     container_name: music-assistant
     restart: unless-stopped
-    network_mode: host          # obbligatoria: deve trovare i lettori in rete (mDNS, SSDP)
+    network_mode: host          # required / obbligatoria: finds players (mDNS, SSDP)
     environment:
       TZ: ${TZ:-Europe/Rome}
       LOG_LEVEL: info

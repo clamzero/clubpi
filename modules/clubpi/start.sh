@@ -2,6 +2,8 @@
 # Avvio del container ClubPi: schermo virtuale, VNC, noVNC e pannello (con Chromium).
 # Se uno dei processi si ferma, il container esce e Docker lo riavvia.
 set -u
+# Lingua dei log: CLUBPI_LANG (it/en, da .env tramite compose.yaml).
+t() { case "${CLUBPI_LANG:-en}" in it*) printf '%s' "$1";; *) printf '%s' "$2";; esac; }
 CONF=$HOME/.config/clubpi
 mkdir -p "$CONF" "$HOME/.local/share/clubpi"
 
@@ -9,7 +11,7 @@ mkdir -p "$CONF" "$HOME/.local/share/clubpi"
 if [ ! -f "$CONF/clubpi.env" ]; then
   sed "s/^CLUBPI_TOKEN=.*/CLUBPI_TOKEN=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)/" \
     /opt/clubpi/clubpi.env.example > "$CONF/clubpi.env"
-  echo "ClubPi: creato $CONF/clubpi.env (token nuovo)"
+  echo "ClubPi: $(t "creato $CONF/clubpi.env (token nuovo)" "created $CONF/clubpi.env (new token)")"
 fi
 set -a; . "$CONF/clubpi.env"; set +a
 if [ ! -f "$CONF/vnc.passwd" ]; then
@@ -18,10 +20,10 @@ if [ ! -f "$CONF/vnc.passwd" ]; then
 fi
 
 # L'audio è quello del computer (host/setup-audio.sh: clubpi-audio e clubpi-dsp).
-echo "ClubPi: attendo l'audio del computer (clubmix, clubmic)…"
+echo "ClubPi: $(t "attendo l'audio del computer" "waiting for the computer's audio") (clubmix, clubmic)…"
 until pactl list short sinks 2>/dev/null | grep -qw clubmix && \
       pactl list short sources 2>/dev/null | grep -qw clubmic; do sleep 2; done
-echo "ClubPi: audio pronto"
+echo "ClubPi: $(t "audio pronto" "audio ready")"
 
 rm -f /tmp/.X99-lock
 Xvfb :99 -screen 0 "${CLUBPI_VIEWPORT_W:-500}x${CLUBPI_VIEWPORT_H:-900}x24" -nolisten tcp &
@@ -32,5 +34,5 @@ websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 >/dev/null 2>&1 
 rm -f "$HOME/.local/share/clubpi/chromium/Singleton"*
 /opt/venv/bin/uvicorn clubpi.app:app --host 127.0.0.1 --port "${CLUBPI_PANEL_PORT:-8099}" &
 wait -n
-echo "ClubPi: un processo si è fermato, il container riparte"
+echo "ClubPi: $(t "un processo si è fermato, il container riparte" "a process stopped, restarting the container")"
 exit 1

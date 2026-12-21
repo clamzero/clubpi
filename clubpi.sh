@@ -1,27 +1,59 @@
 #!/usr/bin/env bash
-# ClubPi: installazione e gestione.
-#
-#   ./clubpi.sh setup            prima installazione: audio di base, .env, immagini, avvio
-#   ./clubpi.sh up [modulo...]   avvia (o aggiorna) i moduli scelti in .env
-#   ./clubpi.sh down [modulo...] ferma i moduli (i dati restano nei volumi)
-#   ./clubpi.sh build [modulo...] costruisce le immagini senza avviare nulla
-#   ./clubpi.sh update           git pull + audio di base + up
-#   ./clubpi.sh status           stato di audio, container e indirizzo del pannello
-#   ./clubpi.sh logs <modulo>    log del modulo
-#   ./clubpi.sh plexamp-claim    collega Plexamp all'account Plex (una volta)
-#   ./clubpi.sh tailscale        pubblica pannello, schermo e Music Assistant nella tailnet
-#
-# Moduli: clubpi, plexamp, music-assistant, ma-player (vedi .env.example).
+# ClubPi: installation and management / installazione e gestione.
+# ./clubpi.sh without arguments prints the commands (in English or Italian:
+# CLUBPI_LANG in .env, otherwise the system language).
+# ./clubpi.sh senza argomenti elenca i comandi (in inglese o in italiano:
+# CLUBPI_LANG in .env, altrimenti la lingua del sistema).
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV="$DIR/.env"
 cd "$DIR"
 
+# Lingua dei messaggi: CLUBPI_LANG (da .env), altrimenti la lingua del sistema.
+is_it() { case "${CLUBPI_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in it*) return 0;; *) return 1;; esac; }
+t() { if is_it; then printf '%s' "$1"; else printf '%s' "$2"; fi; }   # t "italiano" "english"
+
 say()  { printf '\033[1m==> %s\033[0m\n' "$*"; }
-die()  { echo "Errore: $*" >&2; exit 1; }
+die()  { echo "$(t Errore Error): $*" >&2; exit 1; }
+
+usage() {
+  if is_it; then cat <<'EOF'
+ClubPi: installazione e gestione.
+
+  ./clubpi.sh setup            prima installazione: audio di base, .env, immagini, avvio
+  ./clubpi.sh up [modulo...]   avvia (o aggiorna) i moduli scelti in .env
+  ./clubpi.sh down [modulo...] ferma i moduli (i dati restano nei volumi)
+  ./clubpi.sh build [modulo...] costruisce le immagini senza avviare nulla
+  ./clubpi.sh update           git pull + audio di base + up
+  ./clubpi.sh status           stato di audio, container e indirizzo del pannello
+  ./clubpi.sh logs <modulo>    log del modulo
+  ./clubpi.sh plexamp-claim    collega Plexamp all'account Plex (una volta)
+  ./clubpi.sh tailscale        pubblica pannello, schermo e Music Assistant nella tailnet
+
+Moduli: clubpi, plexamp, music-assistant, ma-player (vedi .env.example).
+Lingua dei messaggi: CLUBPI_LANG=it oppure en in .env.
+EOF
+  else cat <<'EOF'
+ClubPi: installation and management.
+
+  ./clubpi.sh setup            first install: base audio, .env, images, start
+  ./clubpi.sh up [module...]   start (or update) the modules chosen in .env
+  ./clubpi.sh down [module...] stop the modules (data stays in the volumes)
+  ./clubpi.sh build [module...] build the images without starting anything
+  ./clubpi.sh update           git pull + base audio + up
+  ./clubpi.sh status           audio, containers and panel address
+  ./clubpi.sh logs <module>    module logs
+  ./clubpi.sh plexamp-claim    link Plexamp to your Plex account (once)
+  ./clubpi.sh tailscale        publish panel, screen and Music Assistant on your tailnet
+
+Modules: clubpi, plexamp, music-assistant, ma-player (see .env.example).
+Message language: CLUBPI_LANG=en or it in .env.
+EOF
+  fi
+}
 
 load_env() {
-  [ -f "$ENV" ] || die "manca .env: lancia prima ./clubpi.sh setup"
+  [ -f "$ENV" ] || die "$(t "manca .env: lancia prima ./clubpi.sh setup" ".env is missing: run ./clubpi.sh setup first")"
   set -a; . "$ENV"; set +a
 }
 modules() {  # moduli richiesti sulla riga di comando, altrimenti quelli di .env
@@ -29,22 +61,23 @@ modules() {  # moduli richiesti sulla riga di comando, altrimenti quelli di .env
 }
 compose() {  # modulo argomenti...
   local m=$1; shift
-  [ -f "$DIR/modules/$m/compose.yaml" ] || die "modulo sconosciuto: $m"
+  [ -f "$DIR/modules/$m/compose.yaml" ] || die "$(t "modulo sconosciuto" "unknown module"): $m"
   docker compose --env-file "$ENV" -f "$DIR/modules/$m/compose.yaml" "$@"
 }
 has_build() { grep -q '^\s*build:' "$DIR/modules/$1/compose.yaml"; }
 
 need_docker() {
-  command -v docker >/dev/null || die "Docker non c'è. Installalo con: curl -fsSL https://get.docker.com | sh"
-  docker compose version >/dev/null 2>&1 || die "manca il plugin docker compose"
-  docker info >/dev/null 2>&1 || die "non posso usare Docker: aggiungi l'utente al gruppo docker (sudo usermod -aG docker $USER) e rientra"
+  command -v docker >/dev/null || die "$(t "Docker non c'è. Installalo con" "Docker is not installed. Install it with"): curl -fsSL https://get.docker.com | sh"
+  docker compose version >/dev/null 2>&1 || die "$(t "manca il plugin docker compose" "the docker compose plugin is missing")"
+  docker info >/dev/null 2>&1 || die "$(t "non posso usare Docker: aggiungi l'utente al gruppo docker (sudo usermod -aG docker $USER) e rientra" \
+                                         "cannot use Docker: add your user to the docker group (sudo usermod -aG docker $USER) and log in again")"
 }
 
 cmd_build() {
   load_env; need_docker
   for m in $(modules "$@"); do
     has_build "$m" || continue
-    say "Immagine $m"
+    say "$(t Immagine Image) $m"
     compose "$m" build
   done
 }
@@ -52,7 +85,7 @@ cmd_build() {
 cmd_up() {
   load_env; need_docker
   for m in $(modules "$@"); do
-    say "Modulo $m"
+    say "$(t Modulo Module) $m"
     if has_build "$m" && [ -z "${CLUBPI_IMAGE_PREFIX:-}" ]; then
       compose "$m" up -d --build
     else
@@ -64,7 +97,7 @@ cmd_up() {
   local mark="$HOME/.local/share/clubpi-host/.restarted"
   if [ -f "$mark" ]; then
     for c in clubpi plexamp clubpi-ma-player; do
-      docker ps -q -f "name=^${c}$" | grep -q . && docker restart "$c" >/dev/null && echo "   riavviato $c"
+      docker ps -q -f "name=^${c}$" | grep -q . && docker restart "$c" >/dev/null && echo "   $(t riavviato restarted) $c"
     done
     rm -f "$mark"
   fi
@@ -72,20 +105,22 @@ cmd_up() {
 
 cmd_down() {
   load_env; need_docker
-  for m in $(modules "$@"); do say "Fermo $m"; compose "$m" down; done
+  for m in $(modules "$@"); do say "$(t Fermo Stopping) $m"; compose "$m" down; done
 }
 
 cmd_setup() {
   need_docker
-  say "Audio di base"
+  say "$(t "Audio di base" "Base audio")"
   bash "$DIR/host/setup-audio.sh"
   if [ ! -f "$ENV" ]; then
-    say "Configurazione (.env)"
+    say "$(t "Configurazione (.env)" "Configuration (.env)")"
     sed -e "s/^PUID=.*/PUID=$(id -u)/" -e "s/^PGID=.*/PGID=$(id -g)/" \
         -e "s#^CLUBPI_CLIPS_DIR=.*#CLUBPI_CLIPS_DIR=$HOME/clubpi-media/samples#" \
+        -e "s/^CLUBPI_LANG=.*/CLUBPI_LANG=$(t it en)/" \
         "$DIR/.env.example" > "$ENV"
     if [ -f /etc/timezone ]; then sed -i "s#^TZ=.*#TZ=$(cat /etc/timezone)#" "$ENV"; fi
-    echo "   creato .env: controlla CLUBPI_MODULES (moduli da avviare) e poi rilancia se lo cambi"
+    echo "   $(t "creato .env: controlla CLUBPI_MODULES (moduli da avviare) e poi rilancia se lo cambi" \
+               "created .env: check CLUBPI_MODULES (modules to start) and run again if you change it")"
   fi
   load_env
   mkdir -p "$CLUBPI_CLIPS_DIR"
@@ -93,13 +128,13 @@ cmd_setup() {
   cmd_status
   case " $CLUBPI_MODULES " in *" plexamp "*)
     docker run --rm -v plexamp_data:/d --entrypoint test "${CLUBPI_IMAGE_PREFIX:-}plexamp:${CLUBPI_TAG:-latest}" -d /d/Settings || \
-      echo "Plexamp non è ancora collegato al tuo account: ./clubpi.sh plexamp-claim";;
+      echo "$(t "Plexamp non è ancora collegato al tuo account" "Plexamp is not linked to your account yet"): ./clubpi.sh plexamp-claim";;
   esac
 }
 
 cmd_update() {
-  if [ -d "$DIR/.git" ]; then say "Aggiorno i file"; git -C "$DIR" pull --ff-only; fi
-  say "Audio di base"
+  if [ -d "$DIR/.git" ]; then say "$(t "Aggiorno i file" "Updating the files")"; git -C "$DIR" pull --ff-only; fi
+  say "$(t "Audio di base" "Base audio")"
   bash "$DIR/host/setup-audio.sh"
   cmd_up
 }
@@ -111,21 +146,21 @@ panel_url() {
   if [ -n "$name" ] && tailscale serve status 2>/dev/null | grep -q ":8443"; then
     echo "https://$name:8443/?token=$tok"
   else
-    echo "http://127.0.0.1:${CLUBPI_PANEL_PORT:-8099}/?token=$tok  (solo da questo computer: vedi ./clubpi.sh tailscale)"
+    echo "http://127.0.0.1:${CLUBPI_PANEL_PORT:-8099}/?token=$tok  ($(t "solo da questo computer: vedi ./clubpi.sh tailscale" "this computer only: see ./clubpi.sh tailscale"))"
   fi
 }
 
 cmd_status() {
   load_env
-  say "Audio di base"
+  say "$(t "Audio di base" "Base audio")"
   for u in pipewire pipewire-pulse wireplumber clubpi-dsp clubpi-audio; do
     printf '   %-16s %s\n' "$u" "$(systemctl --user is-active "$u" 2>/dev/null || true)"
   done
   pactl list short sinks 2>/dev/null | awk '$2 ~ /^club/ {print "   sink " $2}'
   say "Container"
-  docker ps -a --format '   {{.Names}}\t{{.Status}}' | grep -E "clubpi|plexamp|music-assistant" || echo "   nessuno"
+  docker ps -a --format '   {{.Names}}\t{{.Status}}' | grep -E "clubpi|plexamp|music-assistant" || echo "   $(t nessuno none)"
   if docker ps -q -f name=^clubpi$ | grep -q .; then
-    say "Pannello"
+    say "$(t Pannello Panel)"
     echo "   $(panel_url)"
   fi
   if docker ps -q -f name=^music-assistant$ | grep -q .; then
@@ -133,12 +168,13 @@ cmd_status() {
   fi
 }
 
-cmd_logs() { load_env; [ $# -ge 1 ] || die "uso: ./clubpi.sh logs <modulo>"; compose "$1" logs -f --tail 100; }
+cmd_logs() { load_env; [ $# -ge 1 ] || die "$(t "uso: ./clubpi.sh logs <modulo>" "usage: ./clubpi.sh logs <module>")"; compose "$1" logs -f --tail 100; }
 
 cmd_plexamp_claim() {
   load_env; need_docker
-  say "Collegamento di Plexamp all'account Plex"
-  echo "   Apri https://plex.tv/claim, copia il codice e incollalo qui sotto quando richiesto."
+  say "$(t "Collegamento di Plexamp all'account Plex" "Linking Plexamp to your Plex account")"
+  echo "   $(t "Apri https://plex.tv/claim, copia il codice e incollalo qui sotto quando richiesto." \
+              "Open https://plex.tv/claim, copy the code and paste it below when asked.")"
   docker stop plexamp >/dev/null 2>&1 || true
   docker run --rm -it --network host --user "${PUID:-1000}:${PGID:-1000}" \
     -e XDG_RUNTIME_DIR="/run/user/${PUID:-1000}" -e PLEXAMP_VERSION="${PLEXAMP_VERSION:-4.13.2}" \
@@ -146,25 +182,32 @@ cmd_plexamp_claim() {
     --entrypoint bash "${CLUBPI_IMAGE_PREFIX:-}plexamp:${CLUBPI_TAG:-latest}" \
     -c '[ -f js/index.js ] || { wget -q -O /tmp/p.tbz2 "https://plexamp.plex.tv/headless/Plexamp-Linux-headless-v$PLEXAMP_VERSION.tar.bz2" && tar -xjf /tmp/p.tbz2 -C ~; }; node js/index.js' || true
   docker start plexamp >/dev/null
-  echo "   Fatto: nell'app Plexamp scegli il lettore con il nome che hai dato."
+  echo "   $(t "Fatto: nell'app Plexamp scegli il lettore con il nome che hai dato." \
+              "Done: in the Plexamp app, pick the player with the name you gave it.")"
 }
 
 cmd_tailscale() {
   load_env
-  command -v tailscale >/dev/null || die "Tailscale non è installato"
+  command -v tailscale >/dev/null || die "$(t "Tailscale non è installato" "Tailscale is not installed")"
   local cur; cur=$(sudo tailscale serve status 2>/dev/null || true)
   pub() {  # porta_https destinazione descrizione
     if echo "$cur" | grep -qE ":$1( |$)"; then
-      echo "   :$1 è già usata, la lascio com'è ($3)"
+      echo "   :$1 $(t "è già usata, la lascio com'è" "is already in use, leaving it as it is") ($3)"
     else
-      sudo tailscale serve --bg --https="$1" "$2" >/dev/null && echo "   https://<nome>:$1 -> $3"
+      sudo tailscale serve --bg --https="$1" "$2" >/dev/null && echo "   https://<$(t nome name)>:$1 -> $3"
     fi
   }
-  say "Tailscale serve (solo nella tua tailnet)"
-  pub 8443 "http://127.0.0.1:${CLUBPI_PANEL_PORT:-8099}" "pannello"
-  pub 8444 "http://127.0.0.1:6080" "schermo (noVNC)"
+  say "$(t "Tailscale serve (solo nella tua tailnet)" "Tailscale serve (only on your tailnet)")"
+  pub 8443 "http://127.0.0.1:${CLUBPI_PANEL_PORT:-8099}" "$(t pannello panel)"
+  pub 8444 "http://127.0.0.1:6080" "$(t "schermo (noVNC)" "screen (noVNC)")"
   case " $CLUBPI_MODULES " in *" music-assistant "*) pub 9450 "http://127.0.0.1:8095" "Music Assistant";; esac
 }
+
+# La lingua scelta in .env vale anche per l'elenco dei comandi.
+if [ -f "$ENV" ] && [ -z "${CLUBPI_LANG:-}" ]; then
+  CLUBPI_LANG=$(sed -n 's/^CLUBPI_LANG=["'\'']\{0,1\}\([a-z]*\).*/\1/p' "$ENV" | tail -1)
+fi
+export CLUBPI_LANG="${CLUBPI_LANG:-}"   # anche per host/setup-audio.sh
 
 case "${1:-}" in
   setup)  shift; cmd_setup "$@";;
@@ -176,5 +219,5 @@ case "${1:-}" in
   logs)   shift; cmd_logs "$@";;
   plexamp-claim) shift; cmd_plexamp_claim "$@";;
   tailscale) shift; cmd_tailscale "$@";;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
+  *) usage; exit 1;;
 esac

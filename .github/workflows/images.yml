@@ -1,3 +1,8 @@
+# Builds the ClubPi images for Raspberry Pi (arm64) and PC (amd64) and publishes
+# them on GitHub Container Registry: ghcr.io/clamzero/clubpi, .../plexamp,
+# .../clubpi-ma-player. Runs on every push to main and every v* tag.
+# To use them: in .env  CLUBPI_IMAGE_PREFIX=ghcr.io/clamzero/
+# --
 # Costruisce le immagini di ClubPi per Raspberry Pi (arm64) e PC (amd64) e le
 # pubblica su GitHub Container Registry: ghcr.io/clamzero/clubpi, .../plexamp,
 # .../clubpi-ma-player. Parte a ogni push su main e a ogni tag v*.
