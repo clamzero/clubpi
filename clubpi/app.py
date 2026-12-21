@@ -221,6 +221,8 @@ class Browser:
     def __init__(self):
         self.pw = self.ctx = self.page = None
         self.lock = asyncio.Lock()
+        self._plock = asyncio.Lock()
+        self.off = False          # spento dal pannello: il profilo (login compreso) resta su disco
 
     async def start(self):
         CFG["profile"].mkdir(parents=True, exist_ok=True)
@@ -267,11 +269,34 @@ class Browser:
 
     async def stop(self):
         if self.ctx:
-            await self.ctx.close()
+            try:
+                await self.ctx.close()
+            except Exception:
+                pass
         if self.pw:
-            await self.pw.stop()
+            try:
+                await self.pw.stop()
+            except Exception:
+                pass
+        self.pw = self.ctx = self.page = None
+
+    async def power(self, on: bool):
+        """Spegne o riaccende Chromium. Il profilo resta su disco: riacceso, è già collegato."""
+        async with self._plock:   # due richieste insieme non devono avviarlo due volte
+            if on and self.ctx is None:
+                await self.start()
+                print("ClubPi: Chromium acceso", flush=True)
+            elif not on and self.ctx is not None:
+                await self.stop()
+                print("ClubPi: Chromium spento", flush=True)
+            self.off = not on
+            save_state(browser_off=self.off)
 
     async def ensure_page(self):
+        # Chromium spento: lo riaccende chi ne ha bisogno (entrare in una stanza, cercare,
+        # lo schermo, l'accesso). Stato e controllo periodico invece non lo svegliano.
+        if self.ctx is None:
+            await self.power(True)
         if self.page is None or self.page.is_closed():
             self.page = self.ctx.pages[-1] if self.ctx.pages else await self.ctx.new_page()
             await self.fullscreen()
@@ -354,7 +379,11 @@ async def lifespan(_app):
         except OSError as e:
             print(f"ClubPi: cartella {d} non disponibile ({e})", flush=True)
     await asyncio.to_thread(restore_audio)
-    await browser.start()
+    if load_state().get("browser_off"):
+        browser.off = True
+        print("ClubPi: Chromium resta spento (spento dal pannello)", flush=True)
+    else:
+        await browser.start()
     for m in meters.values():
         m.start()
     watch = asyncio.create_task(room_watch())
@@ -428,14 +457,22 @@ def mic_info() -> tuple[bool, int | None]:
 @app.get("/api/status", dependencies=[api])
 async def status():
     """Tutto quello che serve al pannello in una sola richiesta."""
-    page = await browser.ensure_page()
+    page = None if browser.ctx is None else await browser.ensure_page()
+
+    async def room_or_off():
+        if page is None:
+            return {"in_room": False, "on_stage": False, "mic": None, "channel": None, "title": None,
+                    "url": None, "alert": None, "connected": False, "link": None}
+        return await room_state(page)
+
     (muted, vol), streams, room, px = await asyncio.gather(
         asyncio.to_thread(mic_info), asyncio.to_thread(audio_streams),
-        room_state(page), plexamp_poll())
+        room_or_off(), plexamp_poll())
     return {
+        "browser": page is not None,
         "mic_muted": muted,
         "mic_volume": vol,
-        "page_url": page.url,
+        "page_url": page.url if page else None,
         "room_mic": room["mic"],
         "room": room,
         "plexamp": plexamp_summary(px, streams),
@@ -791,7 +828,7 @@ async def room_watch():
     """Ogni 10 s ricorda la stanza in cui è ClubPi (o la dimentica se ne è uscito),
     così dopo un riavvio rientra da solo. Al primo giro prova il rientro."""
     st0 = load_state()
-    if st0.get("room") and time.time() - st0.get("room_at", 0) < CFG["rejoin_hours"] * 3600:
+    if st0.get("room") and not browser.off and time.time() - st0.get("room_at", 0) < CFG["rejoin_hours"] * 3600:
         await asyncio.sleep(4)
         try:
             async with browser.lock:
@@ -806,6 +843,9 @@ async def room_watch():
             await asyncio.to_thread(dsp_ensure)
         except Exception:
             pass
+        if browser.ctx is None:   # Chromium spento dal pannello
+            out_since = None
+            continue
         try:
             st = await room_state(await browser.ensure_page())
         except Exception:
@@ -900,6 +940,26 @@ LEAVE_JS = r"""
   return true;
 }
 """
+
+
+@app.post("/api/browser/power", dependencies=[api])
+async def browser_power(body: dict):
+    """{"on": bool, "force": bool}. Spento, Chromium non usa CPU né memoria; il login resta.
+    Con ClubPi in una stanza lo spegnimento chiede force (prima esce dalla stanza)."""
+    on = bool(body.get("on"))
+    if not on and browser.ctx is not None:
+        st = await room_state(await browser.ensure_page())
+        if st["in_room"]:
+            if not body.get("force"):
+                raise HTTPException(409, "ClubPi è in una stanza: spegnendo Chromium esce dalla stanza")
+            try:
+                await room_leave()
+            except Exception:
+                pass
+        save_state(room=None)
+    async with browser.lock:
+        await browser.power(on)
+    return {"on": browser.ctx is not None}
 
 
 @app.post("/api/room/leave", dependencies=[api])
@@ -2405,7 +2465,7 @@ async def clip_groups(body: dict):
     """{"groups": [{"id": "g1", "name": "Jingle", "color": "#f2c94c"}, ...]} nell'ordine voluto.
     Un id nuovo crea il gruppo, uno assente lo cancella (le sue clip restano senza gruppo)."""
     out = []
-    for g in body.get("groups", [])[:12]:
+    for g in body.get("groups", [])[:200]:   # nessun limite pratico
         gid = re.sub(r"[^a-z0-9]", "", str(g.get("id", "")).lower())[:12]
         name = re.sub(r"\s+", " ", str(g.get("name", ""))).strip()[:24]
         color = (g.get("color") if g.get("color") in GROUP_COLORS + LEGACY_COLORS
@@ -2589,6 +2649,8 @@ async def login_state(page):
 
 @app.get("/api/login/state", dependencies=[api])
 async def login_get_state():
+    if browser.ctx is None:
+        return {"step": "off"}
     async with browser.lock:
         return await login_state(await browser.ensure_page())
 

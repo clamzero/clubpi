@@ -81,6 +81,10 @@
   .gbox { border:1px solid var(--line); border-left:5px solid var(--gc, var(--line)); border-radius:12px;
           padding:4px 10px 6px; margin:0 0 12px; background:#ffffff06; }
   .gbhead .ghead { width:100%; margin:0; border-bottom:0; font-size:14px; color:inherit; }
+  .gbox[data-gid] .ghead { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; cursor:grab; }
+  .gbox.drag { position:relative; z-index:5; opacity:.92; box-shadow:0 10px 28px #000a; transition:none; }
+  .gbox.dropb { box-shadow:0 -4px 0 var(--acc); }
+  .gbox.dropa { box-shadow:0 4px 0 var(--acc); }
   .gtools { display:flex; gap:6px; justify-content:flex-end; margin:0 0 6px; }
   .gtools button { padding:6px 11px; font-size:14px; }
   .gtools .del { color:var(--red); }
@@ -346,6 +350,12 @@
   </div>
 
   <div class="card">
+    <h2>Chromium <span id="brPill" class="pill">…</span></h2>
+    <button id="brPower" style="width:100%">…</button>
+    <p class="hint" id="brHint"></p>
+  </div>
+
+  <div class="card">
     <h2>Schermo</h2>
     <button id="vncToggle" style="width:100%">🖥  Mostra lo schermo di Clubhouse</button>
     <div id="vncWrap"></div>
@@ -436,6 +446,16 @@ function render(s) {
   $('#roomPill').textContent = lost ? 'connessione persa' : r.in_room ? (r.on_stage ? 'sul palco' : 'in ascolto') : 'fuori';
   $('#roomTitle').textContent = r.in_room ? (r.title || r.channel || '') : '';
   $('#roomLeave').style.display = r.in_room ? '' : 'none';
+  // Chromium acceso/spento
+  const bon = s.browser !== false;
+  $('#brPill').className = 'pill ' + (bon ? 'ok' : '');
+  $('#brPill').textContent = bon ? 'acceso' : 'spento';
+  $('#brPower').textContent = bon ? '⏻ Spegni Chromium' : '⏻ Accendi Chromium';
+  $('#brPower').classList.toggle('on', !bon);
+  $('#brHint').textContent = bon
+    ? 'Spento non usa CPU né memoria. Il login resta salvato: riacceso è già collegato.'
+    : 'Si riaccende anche da solo quando entri in una stanza, cerchi le stanze o apri lo schermo.';
+  if (!bon) rb.textContent = 'Chromium spento';
   // pulsanti audio
   const rm = $('#roomMicBtn');
   if (!rm.busy) {
@@ -747,7 +767,7 @@ function sectionHead(s, box, k) {
   if (s.color) h.style.setProperty('--gc', s.color);
   h.innerHTML = `<i>${closed ? '▸' : '▾'}</i>` + (s.color ? `<span class="gdot" style="--gc:${s.color}"></span>` : '')
     + `<span class="gn">${esc(s.name)}</span><small>${s.files.length}</small>`;
-  h.onclick = () => { fold.set(k, s.id, !closed); drawClips(); };
+  h.onclick = () => { if (Date.now() - dragEnded < 500) return; fold.set(k, s.id, !closed); drawClips(); };
   box.appendChild(h);
   return closed;
 }
@@ -851,6 +871,60 @@ function preview(file, vol) {
   pvMark();
 }
 pvAudio.onended = () => { previewing = null; pvMark(); };
+// ---- ordinare i gruppi trascinando il titolo (Modifica). Col dito: tieni premuto un attimo
+// sul titolo e poi trascina (così lo scorrimento normale della pagina resta libero); col mouse
+// basta trascinare. Preferiti resta sempre in cima e "Senza gruppo" in fondo.
+let dragEnded = 0;
+function groupDrag(box, title, saveGroups) {
+  let st = null;
+  const boxes = () => [...document.querySelectorAll('#sEditList .gbox[data-gid]')];
+  const clear = () => boxes().forEach(b => b.classList.remove('dropb', 'dropa'));
+  const begin = () => {
+    st.on = true; box.classList.add('drag'); navigator.vibrate?.(15);
+    st.others = boxes().filter(b => b !== box).map(b => { const r = b.getBoundingClientRect();
+      return {b, mid: r.top + scrollY + r.height / 2}; });
+    try { title.setPointerCapture(st.pid); } catch {}
+  };
+  const target = y => st.others.filter(o => o.mid < y).length;
+  title.addEventListener('contextmenu', e => e.preventDefault());
+  title.addEventListener('touchmove', e => { if (st && st.on) e.preventDefault(); }, {passive: false});
+  title.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    st = {pid: e.pointerId, y0: e.clientY, sy0: scrollY, touch: e.pointerType !== 'mouse', on: false, y: e.clientY};
+    if (st.touch) st.timer = setTimeout(() => st && begin(), 320);
+  });
+  title.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.pid) return;
+    st.y = e.clientY;
+    const dy = e.clientY - st.y0;
+    if (!st.on) {
+      if (st.touch && Math.abs(dy) > 8) { clearTimeout(st.timer); st = null; return; }   // è uno scorrimento
+      if (!st.touch && Math.abs(dy) > 5) begin(); else return;
+    }
+    // scorre la pagina vicino ai bordi
+    if (e.clientY < 70) scrollBy(0, -12); else if (e.clientY > innerHeight - 90) scrollBy(0, 12);
+    box.style.transform = `translateY(${dy + scrollY - st.sy0}px)`;
+    clear();
+    const t = target(e.clientY + scrollY);
+    if (t < st.others.length) st.others[t].b.classList.add('dropb');
+    else if (st.others.length) st.others[st.others.length - 1].b.classList.add('dropa');
+  });
+  const end = e => {
+    if (!st || e.pointerId !== st.pid) return;
+    clearTimeout(st.timer);
+    const was = st; st = null;
+    if (!was.on) return;
+    dragEnded = Date.now();
+    box.classList.remove('drag'); box.style.transform = ''; clear();
+    if (e.type === 'pointercancel') return;
+    const ids = was.others.map(o => o.b.dataset.gid);
+    ids.splice(target(was.y + scrollY), 0, box.dataset.gid);
+    if (ids.join() === C.groups.map(g => g.id).join()) return;
+    saveGroups(ids.map(id => ({...C.groups.find(g => g.id === id)})));
+  };
+  title.addEventListener('pointerup', end);
+  title.addEventListener('pointercancel', end);
+}
 function drawEdit() {
   const ed = $('#sEditList'), ge = $('#gEdit');
   $('#pads').style.display = editing ? 'none' : '';
@@ -875,6 +949,7 @@ function drawEdit() {
     const head = document.createElement('div'); head.className = 'gbhead';
     const closed = sectionHead(s, head, 'edit');
     const gi = C.groups.findIndex(g => g.id === s.id);
+    if (gi >= 0) { box.dataset.gid = s.id; groupDrag(box, head.querySelector('.ghead'), saveGroups); }
     const tools = document.createElement('div'); tools.className = 'gtools';
     if (s.id === '_fav') {
       tools.append(mkBtn('🎨', async () => { const c = await pickColor('Colore dei Preferiti', C.fav_color);
@@ -906,11 +981,12 @@ function drawEdit() {
   ge.appendChild(mkBtn('＋ Nuovo gruppo', async () => {
     const n = prompt('Nome del nuovo gruppo (es. Jingle, Effetti, Sigle)'); if (!n || !n.trim()) return;
     const used = C.groups.map(g => g.color);
-    const vivid = C.colors.slice(12, 24), def = vivid.find(c => !used.includes(c)) || vivid[0];
+    const vivid = C.colors.slice(12, 24);
+    const def = vivid.find(c => !used.includes(c)) || C.colors.find(c => !used.includes(c)) || vivid[C.groups.length % 12];
     const color = await pickColor(`Colore del gruppo "${n.trim()}"`, def) || def;
     const id = 'g' + Date.now().toString(36); fold.set('edit', id, false);
     saveGroups([...C.groups, {id, name: n.trim(), color}]);
-  }, '', C.groups.length >= 12));
+  }));
   ge.lastChild.style.cssText = 'width:100%;margin-top:8px';
 }
 $('#sEdit').onclick = () => { editing = !editing; drawClips(); };
@@ -1092,7 +1168,7 @@ $('#roomLeave').onclick = async () => {
 let countriesLoaded = false;
 function loginShow(s) {
   const card = $('#loginCard');
-  if (!s || s.step === 'done') { card.style.display = 'none'; return; }
+  if (!s || s.step === 'done' || s.step === 'off') { card.style.display = 'none'; return; }
   card.style.display = 'block';
   const code = s.step === 'code';
   $('#loginPhone').style.display = code ? 'none' : 'block';
@@ -1159,7 +1235,22 @@ function vncShow(on) {
     localStorage.removeItem('clubpi_vnc');
   }
 }
-$('#vncToggle').onclick = () => vncShow(!$('#vncWrap').innerHTML);
+$('#vncToggle').onclick = async () => {
+  const on = !$('#vncWrap').innerHTML;
+  if (on && S && S.browser === false) { toast('Accendo Chromium…'); await api('/api/browser/power', {on: true}); poll(); }
+  vncShow(on);
+};
+$('#brPower').onclick = async () => {
+  const b = $('#brPower'), on = S && S.browser === false;
+  let force = false;
+  if (!on && S && S.room && S.room.in_room) {
+    if (!confirm('ClubPi è in una stanza: spegnendo Chromium esce dalla stanza. Continuare?')) return;
+    force = true;
+  }
+  b.disabled = true; b.textContent = on ? 'Accendo Chromium…' : 'Spengo Chromium…';
+  try { await api('/api/browser/power', {on, force}); toast(on ? 'Chromium acceso' : 'Chromium spento'); }
+  catch {} finally { b.disabled = false; poll(); if (on) loginRefresh(); }
+};
 let shotUrl, shotT;
 async function refreshScreen() {
   try { const r = await api('/api/screen'); const blob = await r.blob();
