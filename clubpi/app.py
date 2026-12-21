@@ -6,6 +6,7 @@ in cui suonano la musica e le clip. La musica (Plexamp, Music Assistant, lettore
 da link) suona sul sink comune "clubmusic" e ClubPi la copia verso le uscite scelte.
 """
 import asyncio
+import hmac
 import json
 import math
 import os
@@ -410,8 +411,8 @@ def auth(request: Request):
     tok = CFG["token"]
     if not tok:
         return
-    given = request.headers.get("x-token") or request.query_params.get("token")
-    if given != tok:
+    given = request.headers.get("x-token") or request.query_params.get("token") or ""
+    if not hmac.compare_digest(given.encode(), tok.encode()):
         raise HTTPException(401, "token mancante o errato")
 
 
@@ -2812,7 +2813,8 @@ if NOVNC_DIR.is_dir():
 
 @app.websocket("/vncws")
 async def vnc_ws(ws: WebSocket):
-    if CFG["token"] and ws.query_params.get("token") != CFG["token"]:
+    if CFG["token"] and not hmac.compare_digest(
+            (ws.query_params.get("token") or "").encode(), CFG["token"].encode()):
         await ws.close(code=4401)
         return
     asked = ws.scope.get("subprotocols") or []

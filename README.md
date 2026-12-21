@@ -191,3 +191,16 @@ rest_command:
 - Plexamp è un programma di Plex: non è incluso, il container lo scarica da plex.tv al primo avvio.
 - Il collegamento di Music Assistant a YouTube Music non è ufficiale e può smettere di funzionare quando YouTube cambia qualcosa. Lo stesso vale per il lettore da link (yt-dlp): ricostruire l'immagine lo aggiorna.
 - Chromium occupa circa 0,5–1 GB di RAM, Music Assistant circa 300 MB.
+
+## Sicurezza
+
+- Il pannello e noVNC ascoltano solo su `127.0.0.1`. Per aprirli dal telefono usa `tailscale serve` (`./clubpi.sh tailscale`) o un proxy con HTTPS; non pubblicarli direttamente su Internet.
+- Chi ha il token del pannello controlla l'account Clubhouse collegato: trattalo come una password. Il token e la password di noVNC vengono generati al primo avvio e stanno nel volume `clubpi_config` (`clubpi.env`, `vnc.pass`). Per cambiare il token modifica `CLUBPI_TOKEN` in quel file e riavvia il container.
+- `.env` contiene solo impostazioni locali ed è escluso da git.
+
+## Licenza
+
+[MIT](LICENSE). ClubPi non è affiliato a Clubhouse, Plex o Music Assistant. Plexamp,
+Chromium, noVNC, Music Assistant e gli altri programmi usati dai container hanno le
+loro licenze e non sono inclusi in questo repository: vengono scaricati quando si
+costruiscono le immagini o al primo avvio.
