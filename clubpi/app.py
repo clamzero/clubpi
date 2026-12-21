@@ -442,9 +442,21 @@ async def service_worker():
                         headers={"Cache-Control": "no-cache"})
 
 
+MANIFEST_EN = {"description": "ClubPi control panel (Clubhouse, remotely)",
+               "shortcuts": {"Clip": "Clips", "Account e stanza": "Account and room"}}
+
+
 @app.get("/manifest.webmanifest")
-async def manifest():
-    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+async def manifest(request: Request):
+    """In italiano se il browser preferisce l'italiano, altrimenti in inglese."""
+    m = json.loads((STATIC / "manifest.webmanifest").read_text(encoding="utf-8"))
+    langs = request.headers.get("accept-language", "").lower()
+    if not langs.lstrip().startswith("it"):
+        m["lang"] = "en"
+        m["description"] = MANIFEST_EN["description"]
+        for s in m.get("shortcuts", []):
+            s["name"] = MANIFEST_EN["shortcuts"].get(s["name"], s["name"])
+    return JSONResponse(m, media_type="application/manifest+json")
 
 
 # ---------------------------------------------------------------- stato
