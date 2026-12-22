@@ -10,7 +10,6 @@ import hmac
 import json
 import math
 import os
-import random
 import re
 import shutil
 import subprocess
@@ -26,13 +25,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from playwright.async_api import async_playwright
 
+from . import ha_mqtt
+
 # ---------------------------------------------------------------- config
 HOME = Path.home()
 CFG = {
     "token": os.environ.get("CLUBPI_TOKEN", ""),
     "start_url": os.environ.get("CLUBPI_START_URL", "https://www.clubhouse.com/signin"),
     "profile": Path(os.environ.get("CLUBPI_PROFILE", HOME / ".local/share/clubpi/chromium")),
-    "music_dir": Path(os.environ.get("CLUBPI_MUSIC_DIR", HOME / "clubpi-media/music")),
     "samples_dir": Path(os.environ.get("CLUBPI_SAMPLES_DIR", HOME / "clubpi-media/samples")),
     "chromium": os.environ.get("CLUBPI_CHROMIUM", shutil.which("chromium") or "/usr/bin/chromium"),
     "viewport_w": int(os.environ.get("CLUBPI_VIEWPORT_W", "500")),
@@ -42,9 +42,6 @@ CFG = {
     "state_file": Path(os.environ.get("CLUBPI_STATE", HOME / ".config/clubpi/state.json")),
     # Dopo un riavvio rientra nell'ultima stanza (se lasciata da meno di N ore).
     "rejoin_hours": float(os.environ.get("CLUBPI_REJOIN_HOURS", "6")),
-    # "systemd": Plexamp è il servizio utente clubpi-plexamp; "docker": è un container
-    # a parte (da qui non si può riavviare: si fa da Portainer).
-    "plexamp_ctl": os.environ.get("CLUBPI_PLEXAMP_CTL", "systemd"),
 }
 # Senza token chiunque raggiunga il pannello controllerebbe l'account: meglio non partire.
 if CFG["token"].strip() in ("", "CHANGE_ME", "CAMBIAMI"):
@@ -191,7 +188,8 @@ class Mpv:
         if self.proc:
             self.proc.terminate()
 
-    async def cmd(self, *command):
+    async def request(self, commands: list[list]) -> list:
+        """Più comandi su una sola connessione; le risposte tornano nell'ordine dei comandi."""
         # Parte solo al primo uso.
         if not self.running:
             self.start()
@@ -203,23 +201,40 @@ class Mpv:
             reader, writer = await asyncio.open_unix_connection(str(MPV_SOCK))
         except OSError:
             raise HTTPException(503, "mpv non disponibile")
-        writer.write((json.dumps({"command": list(command)}) + "\n").encode())
-        await writer.drain()
-        while True:
-            line = await asyncio.wait_for(reader.readline(), 3)
-            msg = json.loads(line)
-            if "event" not in msg:
-                break
-        writer.close()
-        return msg.get("data")
+        out, left = [None] * len(commands), len(commands)
+        try:
+            for i, c in enumerate(commands):
+                writer.write((json.dumps({"command": list(c), "request_id": i}) + "\n").encode())
+            await writer.drain()
+            while left:
+                line = await asyncio.wait_for(reader.readline(), 3)
+                if not line:
+                    break
+                msg = json.loads(line)
+                i = msg.get("request_id")
+                if "event" in msg or not isinstance(i, int) or not 0 <= i < len(out):
+                    continue
+                out[i] = msg.get("data")
+                left -= 1
+        finally:
+            # Chiusa sempre, anche se mpv non risponde in tempo: niente connessioni appese.
+            writer.close()
+        return out
+
+    async def cmd(self, *command):
+        return (await self.request([command]))[0]
+
+    async def get_many(self, props) -> dict:
+        if not self.running:
+            return dict.fromkeys(props)
+        try:
+            vals = await self.request([("get_property", p) for p in props])
+        except Exception:
+            vals = [None] * len(props)
+        return dict(zip(props, vals))
 
     async def get(self, prop):
-        if not self.running:
-            return None
-        try:
-            return await self.cmd("get_property", prop)
-        except Exception:
-            return None
+        return (await self.get_many([prop]))[prop]
 
 
 class Browser:
@@ -356,16 +371,24 @@ STARTED = time.time()
 
 
 # ---------------------------------------------------------------- stato persistente
+# Letto molte volte al secondo: sta in memoria. Solo ClubPi lo scrive, quindi lo si
+# legge dal disco una volta sola (all'avvio) e poi lo si tiene aggiornato da qui.
+_state: dict = {"data": None}
+
+
 def load_state() -> dict:
-    try:
-        return json.loads(CFG["state_file"].read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    if _state["data"] is None:
+        try:
+            _state["data"] = json.loads(CFG["state_file"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _state["data"] = {}
+    return json.loads(json.dumps(_state["data"]))   # copia: chi la modifica non tocca la cache
 
 
 def save_state(**kw) -> None:
     st = load_state()
     st.update(kw)
+    _state["data"] = st
     try:
         CFG["state_file"].parent.mkdir(parents=True, exist_ok=True)
         tmp = CFG["state_file"].with_suffix(".tmp")
@@ -377,12 +400,10 @@ def save_state(**kw) -> None:
 
 @asynccontextmanager
 async def lifespan(_app):
-    # La cartella musica può essere su un NAS spento o non montato: non bloccare l'avvio.
-    for d in (CFG["music_dir"], CFG["samples_dir"]):
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            print(f"ClubPi: cartella {d} non disponibile ({e})", flush=True)
+    try:
+        CFG["samples_dir"].mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"ClubPi: cartella {CFG['samples_dir']} non disponibile ({e})", flush=True)
     await asyncio.to_thread(restore_audio)
     if load_state().get("browser_off"):
         browser.off = True
@@ -396,7 +417,10 @@ async def lifespan(_app):
     outs = asyncio.create_task(outputs_loop())
     streamer = asyncio.create_task(stream_server())
     sources = asyncio.create_task(sources_loop())
+    mqtt = ha_mqtt.start(asyncio.get_running_loop(), MQTT_HOOKS)
     yield
+    if mqtt:
+        mqtt.stop()
     sources.cancel()
     watch.cancel()
     duck.cancel()
@@ -411,6 +435,26 @@ async def lifespan(_app):
 app = FastAPI(lifespan=lifespan, title="ClubPi")
 
 
+class InvalidateOnChange:
+    """Dopo ogni comando (richiesta non GET alle API) lo stato in cache va riletto,
+    così il pannello non mostra per un attimo lo stato di prima."""
+
+    def __init__(self, asgi):
+        self.asgi = asgi
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] != "GET" and scope["path"].startswith("/api/"):
+            try:
+                await self.asgi(scope, receive, send)
+            finally:
+                invalidate_snapshots()
+        else:
+            await self.asgi(scope, receive, send)
+
+
+app.add_middleware(InvalidateOnChange)
+
+
 def auth(request: Request):
     given = request.headers.get("x-token") or request.query_params.get("token") or ""
     if not hmac.compare_digest(given.encode(), CFG["token"].encode()):
@@ -423,6 +467,13 @@ api = Depends(auth)
 # ---------------------------------------------------------------- UI
 STATIC = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/healthz")
+async def healthz():
+    """Per il controllo di salute di Docker: risponde se il server è vivo. Senza token
+    e senza dati (non dice niente dell'account)."""
+    return {"ok": True}
 
 
 @app.get("/")
@@ -468,29 +519,76 @@ def mic_info() -> tuple[bool, int | None]:
     return bool(src.get("mute")), vol_pct(src.get("volume", {}))
 
 
-@app.get("/api/status", dependencies=[api])
-async def status():
-    """Tutto quello che serve al pannello in una sola richiesta."""
+class Snapshot:
+    """Risultato di una funzione lenta, condiviso per max_age secondi: con più pannelli
+    aperti (e il controllo delle sorgenti) il lavoro si fa una volta sola. Richieste
+    contemporanee aspettano la stessa lettura invece di farne una ciascuna."""
+
+    def __init__(self, fn, max_age: float):
+        self.fn, self.max_age = fn, max_age
+        self.data, self.at, self.gen, self.task = None, 0.0, 0, None
+
+    def invalidate(self):
+        self.at = 0.0
+        self.gen += 1
+
+    async def _take(self):
+        gen = self.gen
+        data = await self.fn()
+        # Se nel frattempo è arrivato un comando, questa lettura è già vecchia.
+        self.data, self.at = data, (time.monotonic() if gen == self.gen else 0.0)
+        return data
+
+    async def get(self, max_age: float | None = None, fresh: bool = False):
+        age = self.max_age if max_age is None else max_age
+        if not fresh and self.data is not None and time.monotonic() - self.at < age:
+            return self.data
+        if fresh or self.task is None or self.task.done():
+            self.task = asyncio.create_task(self._take())
+        return await asyncio.shield(self.task)
+
+
+async def _audio_snapshot() -> dict:
+    """Microfono, flussi audio, Plexamp e lettore da link: quello che serve sia al
+    pannello sia al controllo delle sorgenti."""
+    (muted, vol), streams, px, lk = await asyncio.gather(
+        asyncio.to_thread(mic_info), asyncio.to_thread(audio_streams), plexamp_poll(), link_status())
+    return {"mic_muted": muted, "mic_volume": vol, "streams": streams, "px": px, "link": lk}
+
+
+ROOM_OFF = {"in_room": False, "on_stage": False, "mic": None, "channel": None, "title": None,
+            "url": None, "alert": None, "connected": False, "link": None}
+
+
+async def _room_snapshot() -> dict:
     page = None if browser.ctx is None else await browser.ensure_page()
+    return {"browser": page is not None, "page_url": page.url if page else None,
+            "room": await room_state(page) if page else ROOM_OFF}
 
-    async def room_or_off():
-        if page is None:
-            return {"in_room": False, "on_stage": False, "mic": None, "channel": None, "title": None,
-                    "url": None, "alert": None, "connected": False, "link": None}
-        return await room_state(page)
 
-    (muted, vol), streams, room, px = await asyncio.gather(
-        asyncio.to_thread(mic_info), asyncio.to_thread(audio_streams),
-        room_or_off(), plexamp_poll())
+audio_snap = Snapshot(_audio_snapshot, 1.0)
+room_snap = Snapshot(_room_snapshot, 1.0)
+
+
+def invalidate_snapshots() -> None:
+    audio_snap.invalidate()
+    room_snap.invalidate()
+
+
+@app.get("/api/status", dependencies=[api])
+async def status(fresh: bool = False):
+    """Tutto quello che serve al pannello in una sola richiesta."""
+    a, r = await asyncio.gather(audio_snap.get(fresh=fresh), room_snap.get(fresh=fresh))
+    streams, room = a["streams"], r["room"]
     return {
-        "browser": page is not None,
-        "mic_muted": muted,
-        "mic_volume": vol,
-        "page_url": page.url if page else None,
+        "browser": r["browser"],
+        "mic_muted": a["mic_muted"],
+        "mic_volume": a["mic_volume"],
+        "page_url": r["page_url"],
         "room_mic": room["mic"],
         "room": room,
-        "plexamp": plexamp_summary(px, streams),
-        "link": await link_status(),
+        "plexamp": plexamp_summary(a["px"], streams),
+        "link": a["link"],
         "ma": ma_summary(streams),
         "music_exclusive": load_state().get("music_exclusive", True),
         "streams": streams,
@@ -518,12 +616,13 @@ async def mic(body: dict):
     """{"muted": true|false|"toggle", "volume": 0-150}"""
     if "muted" in body:
         m = body["muted"]
-        pactl("set-source-mute", MIC_SOURCE, "toggle" if m == "toggle" else ("1" if m else "0"))
+        await asyncio.to_thread(pactl, "set-source-mute", MIC_SOURCE,
+                                "toggle" if m == "toggle" else ("1" if m else "0"))
     if "volume" in body:
         v = max(0, min(150, int(body["volume"])))
-        pactl("set-source-volume", MIC_SOURCE, f"{v}%")
-    remember_audio()
-    return await status()
+        await asyncio.to_thread(pactl, "set-source-volume", MIC_SOURCE, f"{v}%")
+    await asyncio.to_thread(remember_audio)
+    return await status(fresh=True)
 
 
 # ---------------------------------------------------------------- muto di Clubhouse
@@ -1037,7 +1136,7 @@ async def onair(body: dict):
             want = not (not muted and st["mic"] == "live")
         warn = None
         if want:
-            pactl("set-source-mute", MIC_SOURCE, "0")
+            await asyncio.to_thread(pactl, "set-source-mute", MIC_SOURCE, "0")
             if st["mic"] == "muted":
                 try:
                     await press_mic(page, "Unmute")
@@ -1051,93 +1150,18 @@ async def onair(body: dict):
                     await press_mic(page, "Mute")
                 except HTTPException as e:
                     warn = e.detail
-            pactl("set-source-mute", MIC_SOURCE, "1")
-        remember_audio()
-    out = await status()
+            await asyncio.to_thread(pactl, "set-source-mute", MIC_SOURCE, "1")
+        await asyncio.to_thread(remember_audio)
+    out = await status(fresh=True)
     out["warning"] = warn
     return out
 
 
 @app.post("/api/mic/toggle", dependencies=[api])
 async def mic_toggle():
-    pactl("set-source-mute", MIC_SOURCE, "toggle")
-    remember_audio()
-    return {"mic_muted": pactl("get-source-mute", MIC_SOURCE).endswith("yes")}
-
-
-# ---------------------------------------------------------------- musica
-# La libreria può stare su un NAS (NFS) con migliaia di brani: la scansione
-# gira in un thread (non blocca il pannello) e resta in memoria finché non premi
-# "Aggiorna" (refresh=1).
-_lib_cache: dict = {"dir": None, "files": []}
-_lib_lock = asyncio.Lock()
-
-
-async def music_files(refresh: bool = False) -> list[str]:
-    async with _lib_lock:
-        if refresh or _lib_cache["dir"] != CFG["music_dir"]:
-            files = await asyncio.to_thread(list_audio, CFG["music_dir"])
-            _lib_cache.update(dir=CFG["music_dir"], files=files)
-        return _lib_cache["files"]
-
-
-@app.get("/api/music/library", dependencies=[api])
-async def music_library(refresh: bool = False):
-    return await music_files(refresh)
-
-
-@app.post("/api/music/play", dependencies=[api])
-async def music_play(body: dict):
-    """{"file": "percorso relativo"} | {"url": "https://..."} , "append": bool"""
-    mode = "append-play" if body.get("append") else "replace"
-    if body.get("url"):
-        target = body["url"]
-    elif body.get("file"):
-        target = str(safe_child(CFG["music_dir"], body["file"]))
-    elif body.get("folder") is not None:
-        if body["folder"]:
-            folder = safe_child(CFG["music_dir"], body["folder"])
-            files = [str(folder / f) for f in await asyncio.to_thread(list_audio, folder)]
-        else:
-            files = [str(CFG["music_dir"] / f) for f in await music_files()]
-        if not files:
-            raise HTTPException(404, "cartella vuota")
-        # Una playlist su file e un solo comando a mpv, invece di un loadfile per brano.
-        if body.get("shuffle"):
-            random.shuffle(files)
-        pl = MPV_SOCK.with_name("clubpi-playlist.m3u")
-        pl.write_text("\n".join(files) + "\n", encoding="utf-8")
-        await mpv.cmd("loadlist", str(pl), "replace")
-        await mpv.cmd("set_property", "pause", False)
-        return {"queued": len(files)}
-    else:
-        raise HTTPException(400, "serve file, folder o url")
-    await mpv.cmd("loadfile", target, mode)
-    await mpv.cmd("set_property", "pause", False)
-    return {"ok": True}
-
-
-@app.post("/api/music/control", dependencies=[api])
-async def music_control(body: dict):
-    """{"action": "pause|resume|toggle|next|prev|stop|seek|volume", "value": n}"""
-    a, v = body.get("action"), body.get("value")
-    if a == "toggle":
-        await mpv.cmd("cycle", "pause")
-    elif a in ("pause", "resume"):
-        await mpv.cmd("set_property", "pause", a == "pause")
-    elif a == "next":
-        await mpv.cmd("playlist-next", "force")
-    elif a == "prev":
-        await mpv.cmd("playlist-prev", "force")
-    elif a == "stop":
-        await mpv.cmd("stop")
-    elif a == "seek":
-        await mpv.cmd("seek", float(v or 0), "relative")
-    elif a == "volume":
-        await mpv.cmd("set_property", "volume", max(0, min(130, float(v))))
-    else:
-        raise HTTPException(400, "azione sconosciuta")
-    return {"ok": True}
+    await asyncio.to_thread(pactl, "set-source-mute", MIC_SOURCE, "toggle")
+    await asyncio.to_thread(remember_audio)
+    return {"mic_muted": (await asyncio.to_thread(pactl, "get-source-mute", MIC_SOURCE)).endswith("yes")}
 
 
 # ---------------------------------------------------------------- lettore da link
@@ -1149,10 +1173,8 @@ URL_RE = re.compile(r"https?://\S+", re.I)
 async def link_status() -> dict:
     if not mpv.running:
         return {"state": "off"}
-    props = {}
-    for k in ("idle-active", "pause", "media-title", "time-pos", "duration", "volume",
-              "playlist-pos", "playlist-count"):
-        props[k] = await mpv.get(k)
+    props = await mpv.get_many(("idle-active", "pause", "media-title", "time-pos", "duration",
+                                "volume", "playlist-pos", "playlist-count"))
     idle = props["idle-active"] is not False
     pl = []
     if not idle and (props["playlist-count"] or 0) > 1:
@@ -1321,9 +1343,8 @@ async def sources_loop():
         await asyncio.sleep(1.5)
         try:
             await asyncio.to_thread(ma_probe)
-            px = await plexamp_poll()
-            streams = await asyncio.to_thread(audio_streams)
-            lk = await link_status()
+            snap = await audio_snap.get(max_age=1.4)   # la stessa lettura del pannello
+            px, streams, lk = snap["px"], snap["streams"], snap["link"]
             ma_ids = {s["id"]: s for s in streams["list"] if s["kind"] == "ma"}
             # un flusso di Music Assistant silenziato da noi: torna normale quando si ferma
             for sid in list(_ma_muted):
@@ -1343,6 +1364,8 @@ async def sources_loop():
             _playing.update(now)
             for k in started:
                 await exclusive_start(k)
+            if started:
+                invalidate_snapshots()
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -1387,8 +1410,6 @@ def stream_kind(props: dict) -> str:
         return "plexamp"   # Plexamp (Node.js) suona via ALSA (pipewire-alsa)
     if app_name == "ClubPi Clip":
         return "clip"
-    if app_name == "ClubPi Musica":
-        return "music"
     if "shairport" in (app_name + binary).lower():
         return "airplay"
     return "other"
@@ -1404,8 +1425,7 @@ def audio_streams() -> dict:
         name = {"room": "Stanza (Chromium)", "plexamp": "Plexamp", "airplay": "AirPlay",
                 "copy": "Musica", "ma": "Music Assistant",
                 "link": "Link: " + props.get("media.name", ""),
-                "clip": "Clip: " + props.get("media.name", "").rsplit(".", 1)[0],
-                "music": "Musica: " + props.get("media.name", "")}.get(
+                "clip": "Clip: " + props.get("media.name", "").rsplit(".", 1)[0]}.get(
             kind, props.get("application.name") or props.get("media.name") or "?")
         streams.append({
             "id": si["index"], "kind": kind, "name": name,
@@ -1431,19 +1451,21 @@ async def mixer():
 async def mixer_set(body: dict):
     """{"master": 0-150} | {"id": n, "volume": 0-150} | {"id": n, "to_mix": true} | {"id": n, "muted": bool}"""
     if "master" in body:
-        pactl("set-sink-volume", MIX_SINK, f"{max(0, min(150, int(body['master'])))}%")
-        remember_audio()
+        await asyncio.to_thread(pactl, "set-sink-volume", MIX_SINK,
+                                f"{max(0, min(150, int(body['master'])))}%")
+        await asyncio.to_thread(remember_audio)
     if "id" in body:
         sid = str(int(body["id"]))
         if "volume" in body:
-            pactl("set-sink-input-volume", sid, f"{max(0, min(150, int(body['volume'])))}%")
+            await asyncio.to_thread(pactl, "set-sink-input-volume", sid,
+                                    f"{max(0, min(150, int(body['volume'])))}%")
         if "muted" in body:
-            pactl("set-sink-input-mute", sid, "1" if body["muted"] else "0")
+            await asyncio.to_thread(pactl, "set-sink-input-mute", sid, "1" if body["muted"] else "0")
         if body.get("to_mix"):
             st = next((x for x in (await mixer())["streams"] if str(x["id"]) == sid), None)
             if st and st["kind"] == "room":
                 raise HTTPException(400, "L'audio della stanza non va nel mix: creerebbe un'eco")
-            pactl("move-sink-input", sid, MIX_SINK)
+            await asyncio.to_thread(pactl, "move-sink-input", sid, MIX_SINK)
     return await mixer()
 
 
@@ -1599,7 +1621,7 @@ async def duck_loop():
     while True:
         await asyncio.sleep(0.15)
         try:
-            m = load_meta()
+            m = load_meta(copy=False)
             active = m["duck"] and any(m["clips"].get(f, {}).get("duck", True) for f in clips_playing())
             if active and not _ducked:
                 await asyncio.to_thread(duck_down, int(m["duck_level"]))
@@ -1613,7 +1635,7 @@ async def duck_loop():
 
 
 # ---------------------------------------------------------------- Plexamp
-# Plexamp headless (servizio clubpi-plexamp) espone su 127.0.0.1:32500 la stessa
+# Plexamp headless (container plexamp) espone su 127.0.0.1:32500 la stessa
 # API dei player Plex: stato con /player/timeline/poll, comandi con /player/playback/*.
 _px_id = [1000]
 
@@ -1653,19 +1675,14 @@ def plexamp_summary(px: dict | None, streams: dict) -> dict:
     st = next((s for s in streams["list"] if s["kind"] == "plexamp" and not s["copy"]), None)
     to_club = any(s["copy"] and s["sink"] == MIX_SINK for s in streams["list"])
     if px is None:
-        if CFG["plexamp_ctl"] == "systemd":
-            active = subprocess.run(["systemctl", "--user", "is-active", "clubpi-plexamp"],
-                                    capture_output=True, text=True).stdout.strip()
-            link = "off" if active != "active" else "noapi"
-        else:
-            link = "noapi"
+        link = "noapi"
     elif st is None:
         link = "ready"     # in pausa/fermo: nessun flusso audio aperto
     elif st["sink"] != PX_SINK:
         link = "outside"   # Plexamp non suona su clubmusic (spostato a mano o versione vecchia)
     else:
         link = "mix" if to_club else "away"
-    return {"link": link, "stream_id": st["id"] if st else None, "ctl": CFG["plexamp_ctl"], **(px or {})}
+    return {"link": link, "stream_id": st["id"] if st else None, "ctl": "docker", **(px or {})}
 
 
 @app.get("/api/plexamp", dependencies=[api])
@@ -1724,12 +1741,9 @@ async def plexamp_cmd(body: dict):
             streams = await asyncio.to_thread(audio_streams)
             for st in streams["list"]:
                 if st["kind"] == "plexamp" and not st["copy"]:
-                    pactl("move-sink-input", str(st["id"]), PX_SINK)
+                    await asyncio.to_thread(pactl, "move-sink-input", str(st["id"]), PX_SINK)
         elif a == "restart":
-            if CFG["plexamp_ctl"] != "systemd":
-                raise HTTPException(409, "Plexamp è un container: riavvialo da Portainer (container plexamp)")
-            subprocess.run(["systemctl", "--user", "restart", "clubpi-plexamp"], timeout=20)
-            await asyncio.sleep(3)
+            raise HTTPException(409, "Plexamp è un container: riavvialo da Portainer (container plexamp)")
         else:
             raise HTTPException(400, "azione sconosciuta")
     except HTTPException:
@@ -2186,14 +2200,15 @@ sample_procs: dict[str, list[subprocess.Popen]] = {}
 _meta_cache: dict = {"mtime": None, "data": {}}
 
 
-def load_meta() -> dict:
-    # Letto spesso (ducking ogni 150 ms): rilegge il file solo se è cambiato.
+def load_meta(copy: bool = True) -> dict:
+    # Letto spesso (ducking ogni 150 ms): rilegge il file solo se è cambiato. Con
+    # copy=False restituisce la cache stessa (solo per chi legge e non modifica).
     path = CFG["samples_dir"] / META_FILE
     try:
         mt = path.stat().st_mtime_ns
         if mt != _meta_cache["mtime"]:
             _meta_cache.update(mtime=mt, data=json.loads(path.read_text(encoding="utf-8")))
-        m = json.loads(json.dumps(_meta_cache["data"]))
+        m = json.loads(json.dumps(_meta_cache["data"])) if copy else _meta_cache["data"]
     except (OSError, ValueError):
         m = {}
     m.setdefault("clips", {})
@@ -2374,7 +2389,7 @@ async def sample_upload(request: Request, name: str):
                 size += len(chunk)
                 if size > SAMPLE_MAX_BYTES:
                     raise HTTPException(413, "file troppo grande (massimo 30 MB)")
-                fh.write(chunk)
+                await asyncio.to_thread(fh.write, chunk)
         if size == 0:
             raise HTTPException(400, "file vuoto")
         if dup := same_clip(clean, size):
@@ -2736,21 +2751,31 @@ async def login_code(body: dict):
         return await login_state(page)
 
 
+async def debug_page_or_409():
+    """La diagnostica guarda Chromium com'è: se è spento non lo riaccende."""
+    if browser.ctx is None:
+        raise HTTPException(409, "Chromium è spento")
+    return await browser.ensure_page()
+
+
 @app.get("/api/debug/audio", dependencies=[api])
 async def debug_audio():
     """Cosa sta inviando Chromium: tracce del microfono (filtri attivi) e statistiche WebRTC."""
-    page = await browser.ensure_page()
-    a = await page.evaluate(AUDIO_STATS_JS)
+    page = await debug_page_or_409()
+    async with browser.lock:
+        a = await page.evaluate(AUDIO_STATS_JS)
     await asyncio.sleep(1)
-    b = await page.evaluate(AUDIO_STATS_JS)
+    async with browser.lock:
+        b = await page.evaluate(AUDIO_STATS_JS)
     return {"before": a, "after_1s": b}
 
 
 @app.get("/api/debug/cpu", dependencies=[api])
 async def debug_cpu(sec: float = 5):
     """Dove passa il tempo la pagina di Clubhouse: profilo JavaScript di qualche secondo
-    (funzioni con più tempo proprio) e metriche di Chromium (script, layout, stili, frame)."""
-    page = await browser.ensure_page()
+    (funzioni con più tempo proprio) e metriche di Chromium (script, layout, stili, frame).
+    Il profilo osserva e basta: non prende il turno sul browser per tutta la durata."""
+    page = await debug_page_or_409()
     cdp = await browser.ctx.new_cdp_session(page)
     try:
         await cdp.send("Performance.enable")
@@ -2793,7 +2818,12 @@ async def debug_cpu(sec: float = 5):
 async def debug_page(x: float | None = None, y: float | None = None, q: str | None = None):
     """Pulsanti e link visibili nella pagina (o gli elementi nel punto x,y, o quelli
     che corrispondono al selettore q): serve ad adattare ClubPi se Clubhouse cambia."""
-    page = await browser.ensure_page()
+    page = await debug_page_or_409()
+    async with browser.lock:
+        return await _debug_page(page, x, y, q)
+
+
+async def _debug_page(page, x, y, q):
     if q:
         return await page.evaluate("""(q) => ({w: innerWidth, h: innerHeight, dpr: devicePixelRatio,
           items: [...document.querySelectorAll(q)].slice(0, 60).map(e => { const r = e.getBoundingClientRect();
@@ -2879,6 +2909,53 @@ async def vnc_info():
             "password": p.read_text().strip() if p.exists() else "",
             "width": CFG["viewport_w"], "height": CFG["viewport_h"],
             "embedded": NOVNC_DIR.is_dir()}
+
+
+# ---------------------------------------------------------------- Home Assistant (MQTT)
+async def mqtt_state() -> dict:
+    a, r = await asyncio.gather(audio_snap.get(max_age=4), room_snap.get(max_age=4))
+    room, streams = r["room"], a["streams"]
+    px, lk, ma = plexamp_summary(a["px"], streams), a["link"] or {}, ma_summary(streams)
+    if px.get("state") == "playing":
+        music = " – ".join(x for x in (px.get("artist"), px.get("title")) if x) or "Plexamp"
+    elif lk.get("state") == "playing":
+        music = lk.get("title") or "Link"
+    elif ma["state"] == "playing":
+        music = "Music Assistant"
+    else:
+        music = ""
+    return {"in_room": room["in_room"], "connected": room["connected"], "on_stage": room["on_stage"],
+            "room": room["title"] or "", "onair": not a["mic_muted"] and room["mic"] == "live",
+            "master": streams["master"], "music": music[:250], "clips": len(clips_playing()),
+            "duck": bool(load_meta(copy=False).get("duck", True))}
+
+
+def mqtt_clips() -> list[str]:
+    """Nomi delle clip per il selettore di Home Assistant (senza estensione)."""
+    return list(dict.fromkeys(os.path.splitext(f)[0] for f in samples_ordered()))
+
+
+async def mqtt_command(name: str, payload: str) -> None:
+    on = payload.upper() in ("ON", "1", "TRUE")
+    if name == "onair":
+        await onair({"on": on})
+    elif name == "duck":
+        await clip_settings({"duck": on})
+    elif name == "master":
+        await mixer_set({"master": int(float(payload))})
+    elif name == "stop_clips":
+        stop_clips()
+    elif name == "clip":
+        f = next((f for f in samples_ordered() if os.path.splitext(f)[0] == payload), None)
+        if f is None:
+            raise HTTPException(404, f"clip {payload!r} non trovata")
+        await sample_play({"file": f})
+    else:
+        return
+    invalidate_snapshots()
+
+
+MQTT_HOOKS = {"state": mqtt_state, "clips": mqtt_clips, "command": mqtt_command}
 
 
 @app.exception_handler(Exception)

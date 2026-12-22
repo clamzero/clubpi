@@ -182,6 +182,7 @@ Every call needs the header `x-token: <token>` or `?token=<token>`. API messages
 | `GET/POST /api/dsp` `{"preset"}` | compressor |
 | `GET/POST /api/mixer` | mix volumes |
 | `GET /api/clips` · `POST /api/samples/play` `{"file", "toggle"}` · `POST /api/samples/stop` | clips |
+| `GET /healthz` | health check, no token (used by Docker) |
 
 Home Assistant example:
 
@@ -194,9 +195,22 @@ rest_command:
       x-token: !secret clubpi_token
 ```
 
+### Home Assistant over MQTT
+
+With an MQTT broker (for example the Mosquitto add-on), ClubPi shows up in Home Assistant by itself as a **ClubPi** device. Add to `~/.config/clubpi/clubpi.env` (volume `clubpi_config`) and restart the container:
+
+```bash
+CLUBPI_MQTT_HOST=192.168.1.10   # broker
+CLUBPI_MQTT_USER=clubpi         # if the broker needs a login
+CLUBPI_MQTT_PASSWORD=...
+```
+
+Entities: in a room, connected to the room, on stage, room name, now playing, clips playing (sensors); **On air** and **Lower music under clips** (switches); mix volume (number); **Play clip** (list of clips) and **Stop clips** (button). State is published on `clubpi/state` every 5 seconds, commands are received on `clubpi/cmd/<name>`. Optional settings: `CLUBPI_MQTT_PORT`, `CLUBPI_MQTT_TLS=1`, `CLUBPI_MQTT_PREFIX`, `CLUBPI_MQTT_DISCOVERY`.
+
 ## Maintenance
 
-- `./clubpi.sh status` and `./clubpi.sh logs clubpi`.
+- `./clubpi.sh status` and `./clubpi.sh logs clubpi`. The clubpi container has a health check: Portainer and `docker ps` show it as `healthy` or `unhealthy`.
+- Updates: with the images from GHCR (`CLUBPI_IMAGE_PREFIX` set), `./clubpi.sh update` downloads the new ones (or **Pull and redeploy** in Portainer).
 - If "Signal in the mix" moves but "Signal to the room" stays at zero with the gate open, the compressor is stuck:
   ```bash
   systemctl --user restart clubpi-dsp clubpi-audio && docker restart clubpi plexamp clubpi-ma-player
