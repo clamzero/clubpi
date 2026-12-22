@@ -66,6 +66,8 @@ Poi:
 Per scegliere i moduli modifica `CLUBPI_MODULES` in `.env` e lancia `./clubpi.sh up`.
 Per non costruire le immagini sul Pi usa quelle pubblicate da GitHub Actions:
 `CLUBPI_IMAGE_PREFIX=ghcr.io/clamzero/`.
+**Nota:** queste immagini pronte non sono ancora pubbliche. Finché non lo sono, lascia
+`CLUBPI_IMAGE_PREFIX` vuoto e le immagini vengono costruite sul tuo computer.
 
 ### Con Portainer
 
