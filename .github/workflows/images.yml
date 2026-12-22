@@ -42,8 +42,16 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=sha,prefix=
+      # The build details (provenance) include the GitHub event, with the account's email:
+      # keep them out of the public logs, artifacts and images.
+      # I dettagli della build (provenance) contengono l'evento di GitHub, con l'email
+      # dell'account: restano fuori da log, artifact e immagini pubbliche.
       - uses: docker/build-push-action@v6
+        env:
+          BUILDX_METADATA_PROVENANCE: disabled
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
+          provenance: false
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/arm64,linux/amd64
