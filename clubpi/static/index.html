@@ -6,26 +6,28 @@
 <meta name="theme-color" content="#202020">
 <title>ClubPi</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/static/icon-192.png">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
-  /* Stile Windows 11 (Fluent, tema scuro): superfici a strati, angoli 4/8 px, accento azzurro,
+  /* Stile Windows 11 (Fluent, tema scuro): superfici a strati, angoli 4/8 px, accento giallo,
      righe come nelle Impostazioni. Su schermi larghi il menu va a sinistra e il contenuto
      ha una larghezza massima. */
   :root { --bg:#202020; --card:#2b2b2b; --ctl:#2d2d2d; --ctl-h:#343434; --ctl-p:#262626;
           --line:rgba(255,255,255,.08); --sep:rgba(255,255,255,.07); --txt:#fff; --dim:#b8b8b8;
-          --acc:#60cdff; --acc-txt:#000; --acc-bg:rgba(96,205,255,.12);
-          --red:#ff99a4; --red-bg:#442726; --green:#6ccb5f; --green-bg:#2f3a24; --warn:#fce100; --warn-bg:#433519;
+          --acc:#f2c94c; --acc-txt:#000; --acc-bg:rgba(242,201,76,.13);
+          --red:#ff99a4; --red-bg:#442726; --green:#6ccb5f; --green-bg:#2f3a24; --warn:#ffb057; --warn-bg:#45300f;
           --blue:#60cdff; --r:4px; --rc:8px; color-scheme:dark; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:var(--bg); color:var(--txt);
          font:15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
          padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
   header { padding:14px 18px 8px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
-  header h1 { font:600 20px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin:0; }
+  header h1 { font:600 20px/1.2 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin:0; display:flex; align-items:center; gap:10px; }
+  header h1 img { border-radius:6px; flex:0 0 auto; }
   #roomBadge { color:var(--dim); font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   #roomBadge.in { color:var(--green); }
   section { display:none; padding:6px 12px; }
@@ -65,7 +67,7 @@
   .big.lost { background:var(--red-bg); color:var(--red); border-color:var(--red); }
   @media (hover:hover) { .big.live:hover:not(:disabled) { background:#7dd670; } .big.muted:hover:not(:disabled) { background:#d13438; } }
   .big:disabled { color:var(--dim); opacity:.8; }
-  /* cursore Fluent: binario sottile riempito di azzurro, pomello con punto */
+  /* cursore Fluent: binario sottile riempito di giallo, pomello con punto */
   input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:28px; margin:0; background:transparent; cursor:pointer; }
   input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:2px;
     background:linear-gradient(var(--acc), var(--acc)) 0 / var(--p, 0%) 100% no-repeat, rgba(255,255,255,.45); }
@@ -140,7 +142,7 @@
   .seg { display:flex; flex-wrap:wrap; gap:6px; }
   .seg button { flex:1 1 30%; padding:8px 4px; font-size:14px; }
   .seg button.on { background:var(--acc); color:var(--acc-txt); border-color:var(--acc); }
-  @media (hover:hover) { .seg button.on:hover { background:#5ab9e6; } }
+  @media (hover:hover) { .seg button.on:hover { background:#f5d36b; } }
   .alert { background:var(--warn-bg); color:var(--warn); border-radius:var(--r); border-left:4px solid var(--warn); padding:10px 12px; margin-bottom:10px; font-size:14px; display:none; }
   .alert button { margin-top:8px; width:100%; }
   .srow select { width:auto; flex:1; padding:6px; min-height:34px; font-size:14px; }
@@ -185,7 +187,7 @@
   #palette .sw button { aspect-ratio:1; padding:0; min-height:0; border-radius:50%; border:2px solid #fff3; }
   #palette .sw button.sel { outline:3px solid var(--acc); outline-offset:2px; }
 
-  @keyframes pulse { from { box-shadow:0 0 0 0 rgba(96,205,255,.35); } to { box-shadow:0 0 0 4px rgba(96,205,255,.12); } }
+  @keyframes pulse { from { box-shadow:0 0 0 0 rgba(242,201,76,.35); } to { box-shadow:0 0 0 4px rgba(242,201,76,.13); } }
   .srow { padding:8px 0; border-top:1px solid var(--sep); }
   .srcs { margin-bottom:12px; }
   .srcs button { position:relative; }
@@ -258,7 +260,7 @@
 </style>
 </head>
 <body>
-<header><h1>ClubPi</h1><span id="roomBadge">…</span></header>
+<header><h1><img src="/static/icon.svg" alt="" width="28" height="28">ClubPi</h1><span id="roomBadge">…</span></header>
 <main>
 
 <!-- ============================================================ DIRETTA -->

@@ -1,3 +1,5 @@
+<img src="clubpi/static/icon.svg" alt="" width="96" align="right">
+
 # ClubPi
 
 [English](README.md) · **Italiano**
