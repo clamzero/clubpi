@@ -7,13 +7,23 @@ t() { case "${CLUBPI_LANG:-en}" in it*) printf '%s' "$1";; *) printf '%s' "$2";;
 CONF=$HOME/.config/clubpi
 mkdir -p "$CONF" "$HOME/.local/share/clubpi"
 
+new_token() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
+
 # Configurazione: al primo avvio (volume vuoto) crea clubpi.env con un token nuovo.
 if [ ! -f "$CONF/clubpi.env" ]; then
-  sed "s/^CLUBPI_TOKEN=.*/CLUBPI_TOKEN=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)/" \
+  sed "s/^CLUBPI_TOKEN=.*/CLUBPI_TOKEN=$(new_token)/" \
     /opt/clubpi/clubpi.env.example > "$CONF/clubpi.env"
   echo "ClubPi: $(t "creato $CONF/clubpi.env (token nuovo)" "created $CONF/clubpi.env (new token)")"
 fi
 set -a; . "$CONF/clubpi.env"; set +a
+# Token vuoto, assente o rimasto quello di esempio: ne crea uno nuovo (il pannello non parte senza).
+case "${CLUBPI_TOKEN:-}" in
+  ""|CHANGE_ME|CAMBIAMI)
+    CLUBPI_TOKEN=$(new_token); export CLUBPI_TOKEN
+    sed -i '/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}CLUBPI_TOKEN=/d' "$CONF/clubpi.env"
+    printf '\nCLUBPI_TOKEN=%s\n' "$CLUBPI_TOKEN" >> "$CONF/clubpi.env"
+    echo "ClubPi: $(t "token mancante, creato uno nuovo: ./clubpi.sh status" "token missing, created a new one: ./clubpi.sh status")";;
+esac
 if [ ! -f "$CONF/vnc.passwd" ]; then
   head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 8 > "$CONF/vnc.pass"
   x11vnc -storepasswd "$(cat "$CONF/vnc.pass")" "$CONF/vnc.passwd" >/dev/null 2>&1

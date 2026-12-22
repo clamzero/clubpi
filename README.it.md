@@ -201,7 +201,7 @@ rest_command:
 ## Sicurezza
 
 - Il pannello e noVNC ascoltano solo su `127.0.0.1`. Per aprirli dal telefono usa `tailscale serve` (`./clubpi.sh tailscale`) o un proxy con HTTPS; non pubblicarli direttamente su Internet.
-- Chi ha il token del pannello controlla l'account Clubhouse collegato: trattalo come una password. Il token e la password di noVNC vengono generati al primo avvio e stanno nel volume `clubpi_config` (`clubpi.env`, `vnc.pass`). Per cambiare il token modifica `CLUBPI_TOKEN` in quel file e riavvia il container.
+- Chi ha il token del pannello controlla l'account Clubhouse collegato: trattalo come una password. Il token e la password di noVNC vengono generati al primo avvio e stanno nel volume `clubpi_config` (`clubpi.env`, `vnc.pass`). Per cambiare il token modifica `CLUBPI_TOKEN` in quel file e riavvia il container; se lo lasci vuoto ne viene creato uno nuovo. Il pannello non parte mai senza token.
 - `.env` contiene solo impostazioni locali ed è escluso da git.
 
 ## Licenza

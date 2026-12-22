@@ -46,6 +46,10 @@ CFG = {
     # a parte (da qui non si può riavviare: si fa da Portainer).
     "plexamp_ctl": os.environ.get("CLUBPI_PLEXAMP_CTL", "systemd"),
 }
+# Senza token chiunque raggiunga il pannello controllerebbe l'account: meglio non partire.
+if CFG["token"].strip() in ("", "CHANGE_ME", "CAMBIAMI"):
+    raise SystemExit("ClubPi: CLUBPI_TOKEN mancante o non impostato in clubpi.env, non parto / "
+                     "CLUBPI_TOKEN is missing or not set in clubpi.env, refusing to start")
 MIX_SINK, MIC_SOURCE, OUT_SINK = "clubmix", "clubmic", "clubout"
 MUSIC_SINK = os.environ.get("CLUBPI_MUSIC_SINK", "clubmusic")
 COPY_APPS = ("ClubPi-Musica", "ClubPi-Plexamp")   # copie della musica verso le uscite
@@ -408,11 +412,8 @@ app = FastAPI(lifespan=lifespan, title="ClubPi")
 
 
 def auth(request: Request):
-    tok = CFG["token"]
-    if not tok:
-        return
     given = request.headers.get("x-token") or request.query_params.get("token") or ""
-    if not hmac.compare_digest(given.encode(), tok.encode()):
+    if not hmac.compare_digest(given.encode(), CFG["token"].encode()):
         raise HTTPException(401, "token mancante o errato")
 
 
@@ -2825,7 +2826,7 @@ if NOVNC_DIR.is_dir():
 
 @app.websocket("/vncws")
 async def vnc_ws(ws: WebSocket):
-    if CFG["token"] and not hmac.compare_digest(
+    if not hmac.compare_digest(
             (ws.query_params.get("token") or "").encode(), CFG["token"].encode()):
         await ws.close(code=4401)
         return
