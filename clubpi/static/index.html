@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   :root { --bg:#14161a; --card:#1e2127; --line:#2c3039; --txt:#e9ebef; --dim:#9aa1ad;
-          --acc:#f2c94c; --red:#e5534b; --green:#3fb950; --blue:#58a6ff; }
+          --acc:#f2c94c; --red:#e5534b; --green:#3fb950; --blue:#58a6ff; color-scheme:dark; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:var(--bg); color:var(--txt);
          font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -30,9 +30,14 @@
   button { background:#2a2e36; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:12px; font:inherit; cursor:pointer; }
   button:active { transform:scale(.97); }
   button:disabled { opacity:.5; }
-  button.on { border-color:var(--acc); color:var(--acc); }
+  button.on { border-color:var(--acc); color:var(--acc); background:#3a2e10; }
+  /* contorno ben visibile per chi usa la tastiera (non al tocco) */
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline:2px solid var(--acc); outline-offset:2px; }
+  input[type=checkbox] { accent-color:var(--acc); width:18px; height:18px; }
   .row { display:flex; gap:8px; align-items:center; }
   .row > * { flex:1; }
+  .row > button { align-self:stretch; }   /* pulsanti affiancati della stessa altezza */
   .big { width:100%; padding:18px 12px; font-size:18px; font-weight:700; border-radius:16px; }
   .big.live { background:var(--green); color:#08130b; border-color:var(--green); }
   .big.muted { background:var(--red); color:#1a0706; border-color:var(--red); }
@@ -72,7 +77,7 @@
            border:0; border-bottom:2px solid var(--gc, var(--line)); border-radius:0; padding:6px 2px; text-align:left; min-height:0; }
   .ghead i { font-style:normal; width:12px; }
   .ghead .gn { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .ghead small { font-weight:600; opacity:.8; }
+  .ghead small { font-weight:600; }
   .ghead.closed { opacity:.75; }
   .pads button.ghead { min-height:0; border-radius:0; font-size:12px; padding:6px 2px; word-break:normal; border-bottom:0; }
   .pads .ghead:first-child { margin-top:0; }
@@ -177,13 +182,17 @@
   details summary { color:var(--dim); font-size:14px; cursor:pointer; padding:4px 0; }
   nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0f1114; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav button { flex:1; border:0; border-radius:0; background:none; padding:14px 0; color:var(--dim); }
-  nav button.on { color:var(--acc); }
+  nav button.on { color:var(--acc); background:none; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    button:active { transform:none; } }
   #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#000d; max-width:90vw;
            padding:8px 14px; border-radius:20px; font-size:14px; display:none; text-align:center; z-index:9; }
 </style>
 </head>
 <body>
 <header><h1>ClubPi</h1><span id="roomBadge">…</span></header>
+<main>
 
 <!-- ============================================================ DIRETTA -->
 <section id="t-live" class="on">
@@ -223,13 +232,13 @@
     <div class="sub" id="pxSub"></div>
     <div class="progress"><div id="pxProg"></div></div>
     <div class="row ctl">
-      <button data-px="skipPrevious">⏮</button><button data-px="playPause" id="pxPlay">⏯</button>
-      <button data-px="skipNext">⏭</button>
+      <button data-px="skipPrevious" aria-label="Brano precedente" title="Brano precedente">⏮</button><button data-px="playPause" id="pxPlay" aria-label="Riproduci o pausa" title="Riproduci o pausa">⏯</button>
+      <button data-px="skipNext" aria-label="Brano successivo" title="Brano successivo">⏭</button>
     </div>
     <div class="row" style="margin-top:8px">
       <button id="pxFade">🌙 Sfuma e pausa</button>
-      <button id="pxShuffle" style="flex:0 0 auto">🔀</button>
-      <button id="pxRepeat" style="flex:0 0 auto">🔁</button>
+      <button id="pxShuffle" style="flex:0 0 auto" aria-label="Casuale" title="Casuale">🔀</button>
+      <button id="pxRepeat" style="flex:0 0 auto" aria-label="Ripeti" title="Ripeti">🔁</button>
     </div>
     <div class="label"><span>Volume Plexamp</span><span id="pxVolTxt"></span></div>
     <input id="pxVol" type="range" min="0" max="100">
@@ -258,8 +267,8 @@
     <div class="sub" id="lkSub"></div>
     <div class="progress"><div id="lkProg"></div></div>
     <div class="row ctl">
-      <button data-lk="prev">⏮</button><button data-lk="toggle" id="lkToggle">⏯</button>
-      <button data-lk="next">⏭</button><button data-lk="stop">⏹</button>
+      <button data-lk="prev" aria-label="Brano precedente" title="Brano precedente">⏮</button><button data-lk="toggle" id="lkToggle" aria-label="Riproduci o pausa" title="Riproduci o pausa">⏯</button>
+      <button data-lk="next" aria-label="Brano successivo" title="Brano successivo">⏭</button><button data-lk="stop" aria-label="Ferma" title="Ferma">⏹</button>
     </div>
     <div class="row" style="margin-top:8px"><button data-lk="fade" id="lkFade">🌙 Sfuma e pausa</button></div>
     <div class="label"><span>Volume del link</span><span id="lkVolTxt"></span></div>
@@ -328,14 +337,14 @@
     <div class="track" id="roomTitle"></div>
     <div class="row" style="margin-top:8px">
       <input id="roomQ" type="search" placeholder="Cerca una stanza, un club, una persona" autocomplete="off" enterkeyhint="search">
-      <button id="roomFind" style="flex:0 0 auto" title="Cerca">🔍</button>
+      <button id="roomFind" style="flex:0 0 auto" title="Cerca" aria-label="Cerca">🔍</button>
     </div>
     <button id="roomLive" style="width:100%;margin-top:8px">🔴 Stanze attive ora</button>
     <div class="rooms" id="roomList"></div>
     <div class="label" style="margin-top:12px"><span>Oppure con il link</span></div>
     <div class="row">
       <input id="roomUrl" type="url" placeholder="Incolla il link della stanza" autocomplete="off">
-      <button id="roomPaste" style="flex:0 0 auto" title="Incolla">📋</button>
+      <button id="roomPaste" style="flex:0 0 auto" title="Incolla" aria-label="Incolla">📋</button>
     </div>
     <button id="roomGo" style="width:100%;margin-top:8px">Entra nella stanza</button>
     <button id="roomLeave" style="width:100%;margin-top:8px;display:none">Esci dalla stanza</button>
@@ -382,7 +391,7 @@
       <button id="typeGo" style="flex:0 0 auto">Invia</button>
     </div>
     <div class="keys">
-      <button data-k="Enter">Invio</button><button data-k="Backspace">⌫</button>
+      <button data-k="Enter">Invio</button><button data-k="Backspace" aria-label="Cancella un carattere" title="Cancella un carattere">⌫</button>
       <button data-k="Tab">Tab</button><button data-k="Escape">Esc</button>
       <button id="scrUp">▲ Su</button><button id="scrDown">▼ Giù</button>
     </div>
@@ -398,25 +407,27 @@
   </div>
 </section>
 
-<div id="dlg"><div class="box">
+</main>
+
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle"><div class="box">
   <b id="dlgTitle"></b>
   <p id="dlgText"></p>
   <input id="dlgInput" type="text" autocomplete="off">
   <div class="row"><button id="dlgCancel">Annulla</button><button id="dlgOk">OK</button></div>
 </div></div>
 
-<div id="palette"><div class="box">
+<div id="palette" role="dialog" aria-modal="true" aria-labelledby="palTitle"><div class="box">
   <b id="palTitle">Colore</b>
   <div class="sw" id="palSw"></div>
   <div class="row"><button id="palCancel">Annulla</button></div>
 </div></div>
 
-<nav>
-  <button data-t="live" class="on">🎚 Diretta</button>
+<nav aria-label="Schede">
+  <button data-t="live" class="on" aria-current="page">🎚 Diretta</button>
   <button data-t="clip">🎛 Clip</button>
   <button data-t="acc">👤 Account</button>
 </nav>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script src="/static/i18n.js"></script>
 <script>
@@ -473,7 +484,8 @@ const gateWarn = () => { if (S.mic_muted) setTimeout(() =>
 // ------------------------------------------------------------ schede
 const tab = () => document.querySelector('nav button.on').dataset.t;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('nav button').forEach(x => { x.classList.toggle('on', x === b);
+    if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 't-' + b.dataset.t));
   if (b.dataset.t === 'acc') { loginRefresh(); if ($('#shotBox').open) refreshScreen();
     if (localStorage.getItem('clubpi_vnc') && !$('#vncWrap').innerHTML) vncShow(true); }
@@ -855,7 +867,8 @@ function drawClips(c) {
 }
 function markPlaying(list) {
   C.playing = list;
-  document.querySelectorAll('#pads button[data-file]').forEach(b => b.classList.toggle('play', list.includes(b.dataset.file)));
+  document.querySelectorAll('#pads button[data-file]').forEach(b => {
+    const on = list.includes(b.dataset.file); b.classList.toggle('play', on); b.setAttribute('aria-pressed', on); });
 }
 const mkBtn = (txt, fn, cls, off) => { const b = document.createElement('button'); b.textContent = txt;
   if (cls) b.className = cls; b.disabled = !!off; b.onclick = fn; return b; };
@@ -1362,6 +1375,21 @@ Object.entries(I18N_LANGS).forEach(([k, name]) => {
   b.onclick = () => { if (k !== LANG) { localStorage.setItem('clubpi_lang', k); location.reload(); } };
   $('#langSeg').appendChild(b);
 });
+
+// ------------------------------------------------------------ accessibilità
+// I cursori prendono come nome il testo dell'etichetta sopra di loro (anche quelli
+// creati dopo: mixer, modifica delle clip), così i lettori di schermo dicono cosa regolano.
+function labelRanges() {
+  document.querySelectorAll('input[type=range]:not([aria-label])').forEach(r => {
+    const l = r.previousElementSibling, s = l && l.classList.contains('label') && l.querySelector('span');
+    const name = s ? s.textContent.trim() : (r.closest('.opt') || {}).textContent;
+    if (name && name.trim()) r.setAttribute('aria-label', name.trim().slice(0, 80));
+  });
+}
+labelRanges();
+let labelT = 0;
+new MutationObserver(() => { clearTimeout(labelT); labelT = setTimeout(labelRanges, 200); })
+  .observe(document.body, {childList: true, subtree: true});
 
 // ------------------------------------------------------------ avvio
 poll(); loadClips(); loadDsp(); loadOutputs(); levelsStream();

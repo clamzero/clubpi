@@ -22,7 +22,9 @@ const I18N_EN = {
   '⚠ ClubPi è FUORI ONDA: in stanza non si sente. Tocca il pulsante in Diretta.':
     '⚠ ClubPi is OFF AIR: the room can\'t hear it. Tap the button in Live.',
   '🎚 Diretta': '🎚 Live', '🎛 Clip': '🎛 Clips', '👤 Account': '👤 Account',
-  'Lingua': 'Language',
+  'Lingua': 'Language', 'Schede': 'Tabs',
+  'Brano precedente': 'Previous track', 'Brano successivo': 'Next track', 'Riproduci o pausa': 'Play or pause',
+  'Ferma': 'Stop', 'Casuale': 'Shuffle', 'Ripeti': 'Repeat', 'Cancella un carattere': 'Delete a character',
 
   // ---------------------------------------------------------------- Diretta
   'Clubhouse dice:': 'Clubhouse says:', "Chiudi l'avviso": 'Dismiss',
@@ -269,8 +271,8 @@ function translatePage(root = document.body) {
     const k = n.nodeValue.trim();
     if (k && k in I18N_EN) n.nodeValue = n.nodeValue.replace(k, I18N_EN[k]);
   }
-  root.querySelectorAll('[placeholder],[title],[alt]').forEach(el => {
-    for (const a of ['placeholder', 'title', 'alt']) {
+  root.querySelectorAll('[placeholder],[title],[alt],[aria-label]').forEach(el => {
+    for (const a of ['placeholder', 'title', 'alt', 'aria-label']) {
       const v = el.getAttribute(a);
       if (v && v in I18N_EN) el.setAttribute(a, I18N_EN[v]);
     }
