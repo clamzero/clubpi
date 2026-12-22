@@ -68,8 +68,6 @@ Then:
 To choose the modules, edit `CLUBPI_MODULES` in `.env` and run `./clubpi.sh up`.
 To avoid building the images on the Pi, use the ones published by GitHub Actions:
 `CLUBPI_IMAGE_PREFIX=ghcr.io/clamzero/`.
-**Note:** these ready-made images are not public yet. Until they are, leave
-`CLUBPI_IMAGE_PREFIX` empty and the images are built on your computer.
 
 `./clubpi.sh` messages and container logs follow `CLUBPI_LANG` in `.env` (`en` or
 `it`); `setup` sets it from the system language. The comments in `.env.example`
